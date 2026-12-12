@@ -1,0 +1,102 @@
+{% extends 'discovery_base.html' %}
+{% set title = '盲盒书架' %}
+{% set mode = 'blindbox' %}
+{% set symbol = 'dice' %}
+{% set loading = '正在抽取漫画' %}
+{% set gesture = '轻点切换试读页，左滑随机换一本，右滑加入待读' %}
+
+{% block shortcut %}
+  <div class="box-tools">
+    <button type="button" id="openLater" class="ds-link" aria-haspopup="dialog">
+      <span data-ds-icon="bookmark"></span><span>待读</span><b id="laterCount">0</b>
+    </button>
+    <button type="button" id="openOptions" class="ds-icon-button" aria-label="盲盒选项" title="抽取目录、重新抽取与操作说明" aria-haspopup="dialog" hidden>
+      <span data-ds-icon="more"></span>
+    </button>
+    <button type="button" class="ds-icon-button" id="closeBlindbox" title="关闭盲盒 (Esc)" aria-label="关闭盲盒" autofocus>
+      <span data-ds-icon="x"></span>
+    </button>
+  </div>
+{% endblock %}
+{% block controls %}
+  <div class="box-summary">
+    <div>
+      <h2 id="bookTitle" aria-live="polite"></h2>
+      <p class="box-meta"><span id="readState"></span><span id="bookSize"></span></p>
+    </div>
+    <button type="button" class="ds-link" id="saveLater" title="加入待读 (B)" aria-keyshortcuts="B">
+      <span data-ds-icon="bookmark"></span><span id="saveLabel">加入待读</span><kbd aria-hidden="true">B</kbd>
+    </button>
+  </div>
+  <div id="previewNav" role="group" aria-label="选择试读页">
+    <div class="box-preview-head" id="previewHead">
+      <span>试读页</span>
+      <button type="button" class="ds-link" id="refreshPreviews" title="随机刷新本书的四张试读图 (F)" aria-label="换四张试读图" aria-keyshortcuts="F">
+        <span data-ds-icon="sync"></span>换四张
+      </button>
+    </div>
+    <div class="box-preview-nav">
+      <button type="button" class="ds-icon-button" id="previousPreview" title="上一张试读图 (←)" aria-label="上一张试读图" aria-keyshortcuts="ArrowLeft">
+        <span data-ds-icon="arrowUp"></span>
+      </button>
+      <div class="box-strip" id="previews"></div>
+      <button type="button" class="ds-icon-button" id="nextPreview" title="下一张试读图 (→)" aria-label="下一张试读图" aria-keyshortcuts="ArrowRight">
+        <span data-ds-icon="arrowUp"></span>
+      </button>
+    </div>
+  </div>
+  <div class="ds-actions">
+    <button type="button" class="btn btn-outline" id="previousBook" title="回到上一本 (↑)" aria-keyshortcuts="ArrowUp">
+      <span data-ds-icon="arrowUp"></span>上一本
+    </button>
+    <button type="button" class="btn btn-outline" id="nextBook" title="随机换一本 (↓)" aria-keyshortcuts="ArrowDown">
+      <span data-ds-icon="dice"></span>随机换一本
+    </button>
+    <a class="btn ds-primary" id="startReading" title="从所选页开始阅读 (R)" aria-keyshortcuts="R">
+      <span data-ds-icon="book"></span><span id="readLabel">开始阅读</span><kbd aria-hidden="true">R</kbd>
+    </a>
+  </div>
+{% endblock %}
+{% block dialog %}
+  <div class="jmv-toast-host" id="boxMessages" aria-live="polite"></div>
+  <dialog id="boxOptions" aria-labelledby="optionsTitle">
+    <div class="later-head">
+      <h2 id="optionsTitle">盲盒选项</h2>
+      <button type="button" id="closeOptions" class="ds-icon-button" aria-label="关闭选项">
+        <span data-ds-icon="x"></span>
+      </button>
+    </div>
+    <div class="box-options-body">
+      <h3>抽取目录</h3>
+      <a class="box-source" id="shelf" title="查看抽取目录">
+        <span data-ds-icon="folder"></span><span id="shelfTitle"></span>
+        <span data-ds-icon="chevronRight"></span>
+      </a>
+      <button type="button" class="box-refill" id="resample">
+        <span data-ds-icon="sync"></span>重新抽一批<span id="shelfCount"></span>
+      </button>
+      <h3>操作说明</h3>
+      <dl class="box-guide">
+        <div id="sampleKeys"><dt>切换试读图</dt><dd><kbd>←</kbd><kbd>→</kbd><span>或</span><span><kbd>1</kbd>–<kbd id="lastPreviewKey"></kbd></span></dd></div>
+        <div id="refreshKeys"><dt>换四张试读图</dt><dd><kbd>F</kbd></dd></div>
+        <div><dt>上一本 / 随机换一本</dt><dd><kbd>↑</kbd><kbd>↓</kbd></dd></div>
+        <div><dt>从所选页开始读</dt><dd><kbd>R</kbd></dd></div>
+        <div><dt>加入待读，留在本书</dt><dd><kbd>B</kbd></dd></div>
+      </dl>
+      <p class="box-gestures">轻点大图切换试读页，左滑随机换一本，右滑加入待读并换书。点浮窗外或按 Esc 返回文件浏览。</p>
+    </div>
+  </dialog>
+  <dialog id="laterDialog" aria-labelledby="laterHeading">
+    <div class="later-head">
+      <div>
+        <h2 id="laterHeading">我的待读</h2>
+        <p>保存在当前浏览器</p>
+      </div>
+      <button type="button" id="closeLater" class="ds-icon-button" aria-label="关闭待读">
+        <span data-ds-icon="x"></span>
+      </button>
+    </div>
+    <div class="later-list" id="laterList"></div>
+    <p class="later-status" role="status" id="laterStatus"></p>
+  </dialog>
+{% endblock %}

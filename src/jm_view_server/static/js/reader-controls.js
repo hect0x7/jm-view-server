@@ -92,13 +92,14 @@ stream.addEventListener('click', function(e) {
   if (e.target.closest && e.target.closest('button, input, select, a')) return;
   var rect = stream.getBoundingClientRect();
   var clickedLeft = e.clientX < rect.left + rect.width / 2;
-  gotoPage(activePageIndex + (clickedLeft ? -1 : 1));
+  gotoPage(adjacentPage(activePageIndex, clickedLeft ? -1 : 1));
 });
 stream.addEventListener('dblclick', function(e) {
   clearTimeout(pageClickTimer);
 });
 
 document.addEventListener('keydown', function(e) {
+  if (document.querySelector('dialog[open]')) return;
   if (imageActions && imageActions.classList.contains('show')) return;
   var isEsc = e.key === 'Escape' || e.key === 'Esc';
   if (isEsc) {
@@ -131,12 +132,12 @@ document.addEventListener('keydown', function(e) {
     case 'ArrowLeft':
       if (readerMode === 'double') break;
       e.preventDefault();
-      gotoPage(cur - 1);
+      gotoPage(adjacentPage(cur, -1));
       break;
     case 'ArrowRight':
       if (readerMode === 'double') break;
       e.preventDefault();
-      gotoPage(cur + 1);
+      gotoPage(adjacentPage(cur, 1));
       break;
     case 'ArrowUp':
       if (readerMode === 'double') break;
@@ -146,19 +147,19 @@ document.addEventListener('keydown', function(e) {
       break;
     case 'PageUp':
       if (readerMode === 'double') break;
-      e.preventDefault(); if (!scrollActiveSinglePage(-1)) gotoPage(cur - 1); break;
+      e.preventDefault(); if (!scrollActiveSinglePage(-1)) gotoPage(adjacentPage(cur, -1)); break;
     case 'PageDown':
       if (readerMode === 'double') break;
-      e.preventDefault(); if (!scrollActiveSinglePage(1)) gotoPage(cur + 1); break;
+      e.preventDefault(); if (!scrollActiveSinglePage(1)) gotoPage(adjacentPage(cur, 1)); break;
     case ' ':
-      if (readerMode === 'double' || (e.target.tagName === 'BUTTON' && readerModeTool.contains(e.target))) break;
-      e.preventDefault(); if (!scrollActiveSinglePage(1)) gotoPage(cur + 1); break;
+      if (readerMode === 'double' || e.target.tagName === 'BUTTON') break;
+      e.preventDefault(); if (!scrollActiveSinglePage(1)) gotoPage(adjacentPage(cur, 1)); break;
     case 'Home':
       if (readerMode === 'double') break;
-      e.preventDefault(); gotoPage(0); break;
+      e.preventDefault(); gotoPage(pageAtPosition(0)); break;
     case 'End':
       if (readerMode === 'double') break;
-      e.preventDefault(); gotoPage(pages.length - 1); break;
+      e.preventDefault(); gotoPage(pageAtPosition(pages.length - 1)); break;
     case 'f': case 'F':
       e.preventDefault(); document.getElementById('tFull').click(); break;
     case 'g': case 'G':
@@ -273,7 +274,8 @@ window.addEventListener('scroll', function() {
       updateDocumentScrollProgress(scrollbarDragPointerId !== null);
     });
   }
-  if (readerMode === 'single') return;
+  // Automatic layout shifts on open must not replace the saved reading position.
+  if (readerMode === 'single' || !readerHasInteracted) return;
   if (saveTimer) return;
   saveTimer = setTimeout(function() {
     saveTimer = null;
@@ -285,16 +287,16 @@ window.addEventListener('resize', function() { updateDocumentScrollProgress(fals
 var savedProgressAtOpen = null;
 try { savedProgressAtOpen = parseInt(localStorage.getItem(PROGRESS_KEY), 10); } catch (e) {}
 function initResume() {
-  var saved = null;
-  saved = savedProgressAtOpen;
-  if (window.JmvReaderMemory && !readerConfig.favorites) {
+  if (entryPageIndex >= 0) return;
+  var saved = savedProgressAtOpen;
+  if (window.JmvReaderMemory && !readerConfig.favorites && !readerConfig.cut) {
     var shared = JmvReaderMemory.get('progress', readerConfig.albumPath);
     if (shared === null) saved = null;
     else if (shared && shared.image) saved = rawPages.findIndex(function(page) {
       return JmvSync.canonicalPath(JmvReaderMemory.imagePath(page.querySelector('.page-img'))) === JmvSync.canonicalPath(shared.image);
     });
   }
-  if (!saved || saved <= 0 || saved >= pages.length) return; // 无记录/首页不提示
+  if (!Number.isInteger(saved) || saved < 0 || saved >= pages.length || saved === pageAtPosition(0)) return;
   var bar = document.createElement('div');
   bar.className = 'resume-bar';
   bar.setAttribute('role', 'status');
@@ -346,6 +348,17 @@ function initResume() {
   bar.querySelector('.resume-close').addEventListener('click', dismiss);
   scheduleDismiss();
 }
+// 启动时的占位图比真实封面矮，按视口中心推测起点会跳过封面。
+// 原图链接按路径定位，插页和排序都不能改变目标。
+var entryPageIndex = -1;
+function resolveEntryPage() {
+  var image = readerEntry.get('image');
+  if (readerConfig.favorites || readerConfig.cut || !image) return -1;
+  var key = JmvSync.canonicalPath(image);
+  return rawPages.findIndex(function(page) {
+    return JmvSync.canonicalPath(JmvReaderMemory.imagePath(page.querySelector('.page-img'))) === key;
+  });
+}
 function initializeReader() {
   if (readerInitialized) return;
   if (window.JmvPrefs) {
@@ -354,13 +367,18 @@ function initializeReader() {
     doubleWidthScale = JmvPrefs.get('doubleWidthScale');
   }
   readerInitialized = true;
+  entryPageIndex = resolveEntryPage();
+  if (readerEntry.has('image') && entryPageIndex < 0 && window.toast) toast('这张图片已不在本册中', 'warning');
+  activePageIndex = entryPageIndex >= 0 ? entryPageIndex : 0;
   applyReadingDirection(readingDirection, false);
   setReaderMode(readerMode, { persist: false, initial: true });
   updateDocumentScrollProgress(false);
   if (window.JmvSync) {
+    var finishSequence = readerConfig.favorites || readerConfig.cut ? null :
+      JmvReaderMemory.beginSequence(readerConfig.albumPath, pageSequence.slice(), rawPages, isSequencePersisted);
     JmvSync.ready.then(function() {
+      var shared = finishSequence ? finishSequence(!readerHasInteracted) : undefined;
       if (readerHasInteracted) return;
-      var shared = readerConfig.favorites ? undefined : JmvReaderMemory.get('sequence', readerConfig.albumPath);
       if (shared !== undefined) {
         var lookup = new Map(rawPages.map(function(page, index) {
           return [JmvSync.canonicalPath(JmvReaderMemory.imagePath(page.querySelector('.page-img'))), index];
@@ -377,13 +395,16 @@ function initializeReader() {
         isSequencePersisted = shared !== null;
         try {
           localStorage.setItem(PERSIST_SEQUENCE_KEY, isSequencePersisted ? '1' : '0');
-          localStorage.setItem(CUSTOM_SEQUENCE_KEY, JSON.stringify(pageSequence));
+          localStorage.setItem(CUSTOM_SEQUENCE_KEY, JSON.stringify(localReaderSequence(pageSequence, 0)));
         } catch (error) {}
         applySequenceToDOM(); rebuildReaderGrid();
       }
       if (JmvSync.allows('readingDirection')) applyReadingDirection(JmvPrefs.get('readingDirection'), false);
       if (JmvSync.allows('doubleWidthScale')) applyDoubleWidthScale(JmvPrefs.get('doubleWidthScale'), false);
-      if (JmvSync.allows('readerMode')) setReaderMode(JmvPrefs.get('readerMode'), {persist: false, initial: true});
+      if (JmvSync.allows('readerMode') || shared !== undefined) {
+        if (entryPageIndex >= 0) activePageIndex = entryPageIndex;
+        setReaderMode(JmvSync.allows('readerMode') ? JmvPrefs.get('readerMode') : readerMode, {persist: false, initial: true});
+      }
       if (JmvSync.allows('eyeCare')) applyEye(JmvPrefs.get('eyeCare'), false);
       if (JmvSync.allows('headerHidden')) applyHeaderHidden(JmvPrefs.get('headerHidden'), false);
       if (JmvSync.allows('progressHidden')) applyProgressHidden(JmvPrefs.get('progressHidden'), false);

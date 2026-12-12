@@ -21,12 +21,18 @@ class FileManager:
             from .driver import is_android, get_android_drivers
             return get_android_drivers() if is_android() else ['/']
 
+    def _ordered_image_files(self, directory):
+        files = (f for f in self.files_of_dir_safe(directory) if self.is_image_file(f))
+        return sorted(files, key=lambda f: self.image_sort_key(common.of_file_name(f)))
+
+    def album_page_paths(self, directory):
+        """Native paths in reader order, without constructing per-page URLs."""
+        return [os.path.join(directory, common.of_file_name(f))
+                for f in self._ordered_image_files(directory)]
+
     def get_jm_view_images(self, path):
         images = []
-
-        for f in self.files_of_dir_safe(path):
-            if not self.is_image_file(f):
-                continue
+        for f in self._ordered_image_files(path):
             quoted_f = quote(f)
             name = common.of_file_name(f)
             images.append({
@@ -35,14 +41,15 @@ class FileManager:
                 'data_thumb': f'/api/thumb?path={quoted_f}',
             })
 
-        def natural_key(item):
-            stem, ext = os.path.splitext(item['filename'])
-            stem_parts = [int(text) if text.isdigit() else text.lower()
-                          for text in re.split(r'(\d+)', stem)]
-            return (stem_parts, ext.lower())
-
-        images.sort(key=natural_key)
         return images
+
+    @staticmethod
+    def image_sort_key(filename):
+        """Shared by the reader and the bounded discovery preview."""
+        stem, ext = os.path.splitext(filename)
+        stem_parts = [int(text) if text.isdigit() else text.lower()
+                      for text in re.split(r'(\d+)', stem)]
+        return (stem_parts, ext.lower())
 
     @staticmethod
     def is_image_file(filename):

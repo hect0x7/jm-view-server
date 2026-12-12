@@ -75,7 +75,10 @@ body:not(.reader-header-visible) .resume-bar:not(.is-bottom) {
     left: calc(50% - 30px);
   }
   .more-pop { width: min(278px, calc(100vw - 88px)); right: calc(100% + 10px); }
-  .reader-title b { max-width: 46vw; }
+  .reader-top { padding-inline: 8px 16px; gap: 8px; }
+  .reader-top .r-btn { width: 44px; height: 44px; }
+  .r-jump { min-height: 44px; }
+  .r-bottom { padding-block: 6px calc(6px + env(safe-area-inset-bottom, 0px)); }
   .reader-shortcut-list { grid-template-columns: 1fr; }
   .stream.reader-single-mode .scramble-page { padding-bottom: 84px; }
   .stream.reader-double-mode {
@@ -90,8 +93,6 @@ body:not(.reader-header-visible) .resume-bar:not(.is-bottom) {
   .stream.reader-double-mode .page-img { box-shadow: none; }
   .reader-grid-overlay { padding: 0; place-items: stretch; }
   .reader-grid-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; }
-  .reader-grid-head { padding: calc(16px + env(safe-area-inset-top, 0px)) 16px 15px; }
-  .reader-grid-head p { font-size: 12px; }
   .reader-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 11px; padding: 18px 14px calc(28px + env(safe-area-inset-bottom, 0px)); }
   .reader-grid.is-double-preview {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
@@ -124,6 +125,44 @@ body:not(.reader-header-visible) .resume-bar:not(.is-bottom) {
   .reader-grid-number,
   .reader-grid-item > span,
   .reader-grid > button > span { padding-top: 7px; font-size: 10px; }
+}
+
+/* 展开的工具应盖住临时的继续阅读提示，仍低于画板和帮助弹层。 */
+body.reader-tools-expanded .r-tools { z-index: 61; }
+
+/* 短屏只调整排列，沿用相同的主操作和阅读设置顺序。 */
+@media (min-height: 560px) and (max-height: 580px) {
+  .r-tools { bottom: 76px; }
+}
+@media (max-height: 559px) {
+  .r-tools { bottom: 68px; bottom: max(64px, calc(50dvh - 117px)); }
+  .reader-tools-main {
+    width: 102px; display: grid; grid-template-columns: repeat(2, 44px);
+    gap: 2px; padding: 5px; justify-content: center;
+  }
+  .reader-tool-divider { display: none; }
+  .reader-tools-main > :is(a, button), .reader-tools-main #tReaderMode { width: 44px; height: 44px; }
+  .reader-tools-main #tMore { margin-top: 0; }
+  .reader-mode-tool { position: static; }
+  .reader-tools-main .reader-mode-pop {
+    top: 0; right: calc(100% + 46px); width: min(244px, calc(100vw - 166px));
+    max-height: calc(100dvh - 80px); overflow-y: auto;
+  }
+  /* 短屏弹层会滚动，方向菜单必须参与布局，避免被截在容器外。 */
+  .reader-double-option { display: contents; }
+  .reader-direction-control {
+    position: static; grid-column: 1 / -1; min-width: 0; padding: 3px 0 0;
+    border: 0; border-top: 1px solid var(--border); border-radius: 0; box-shadow: none;
+  }
+  .more-pop { width: min(278px, calc(100vw - 132px)); max-height: calc(100dvh - 80px); overflow-y: auto; }
+}
+@media (max-width: 385px) and (max-height: 559px) {
+  .r-tools .more-pop > button { padding: 0 3px; justify-content: center; }
+  .r-tools .more-pop > button svg, .reader-tools-main .reader-mode-icon { display: none; }
+}
+@media (max-height: 305px) {
+  .r-tools { bottom: max(4px, calc(50dvh - 117px)); }
+  .more-pop, .reader-tools-main .reader-mode-pop { max-height: calc(100dvh - 12px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

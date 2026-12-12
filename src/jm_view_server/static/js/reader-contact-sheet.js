@@ -51,7 +51,7 @@ function updateGridStats() {
   if (!statsEl) return;
   var pageCount = pageSequence.filter(function(x) { return x.type === 'page'; }).length;
   var blankCount = pageSequence.filter(function(x) { return x.type === 'blank'; }).length;
-  statsEl.textContent = '共 ' + pageCount + ' 页' + (blankCount > 0 ? ' · 已插入 ' + blankCount + ' 个空白页' : '');
+  statsEl.textContent = pageCount + ' 页' + (blankCount > 0 ? ' · ' + blankCount + ' 插页' : '');
 }
 
 function updateGridCurrentPage() {
@@ -110,7 +110,9 @@ function createGridPageCard(pageIdx, seqIdx) {
   card.setAttribute('role', 'listitem');
   card.setAttribute('aria-label', '第 ' + (pageIdx + 1) + ' 页，点击跳转，按住拖动调序');
 
-  var thumbWrap = document.createElement('div');
+  var thumbWrap = document.createElement('button');
+  thumbWrap.type = 'button';
+  thumbWrap.setAttribute('aria-label', '跳转到第 ' + (pageIdx + 1) + ' 页');
   thumbWrap.className = 'reader-grid-thumb-wrap';
 
   var thumbImg = document.createElement('img');
@@ -139,14 +141,13 @@ function createGridPageCard(pageIdx, seqIdx) {
   var insertBtn = document.createElement('button');
   insertBtn.type = 'button';
   insertBtn.className = 'reader-grid-insert-btn';
-  insertBtn.title = '在此页前插入空白页';
-  insertBtn.innerHTML = (icon('plus') || '') + '<span>在此插页</span>';
+  insertBtn.title = '在第 ' + (pageIdx + 1) + ' 页前插入空白页';
+  insertBtn.setAttribute('aria-label', insertBtn.title);
+  insertBtn.innerHTML = (icon('insertPage') || '') + '<span>插页</span>';
   insertBtn.addEventListener('click', function(e) {
     e.stopPropagation();
     insertBlankBeforePage(pageIdx);
   });
-  thumbWrap.appendChild(insertBtn);
-
   thumbWrap.addEventListener('click', function() {
     closeReaderGrid({ afterClose: function() { gotoPage(pageIdx); } });
   });
@@ -154,9 +155,11 @@ function createGridPageCard(pageIdx, seqIdx) {
   var metaEl = document.createElement('div');
   metaEl.className = 'reader-grid-item-meta';
   var pageLabel = document.createElement('span');
+  pageLabel.className = 'reader-grid-page-label';
   pageLabel.textContent = '第 ' + (pageIdx + 1) + ' 页';
   var dragHandle = createGridDragHandle();
   metaEl.appendChild(pageLabel);
+  metaEl.appendChild(insertBtn);
   metaEl.appendChild(dragHandle);
 
   card.appendChild(thumbWrap);
@@ -186,6 +189,7 @@ function createGridBlankCard(blankItem, seqIdx) {
   delBtn.type = 'button';
   delBtn.className = 'reader-grid-blank-del';
   delBtn.title = '移除此空白页';
+  delBtn.setAttribute('aria-label', delBtn.title);
   delBtn.textContent = '✕';
   delBtn.addEventListener('click', function(e) {
     e.stopPropagation();
@@ -204,10 +208,8 @@ function createGridBlankCard(blankItem, seqIdx) {
   descEl.className = 'reader-grid-blank-desc';
   descEl.textContent = '双页对齐调整';
 
-  var dragTip = document.createElement('div');
-  dragTip.className = 'reader-grid-blank-drag-tip reader-grid-drag-handle';
-  dragTip.textContent = '⋮⋮ 按住拖拽调序';
-  dragTip.setAttribute('role', 'button');
+  var dragTip = createGridDragHandle();
+  dragTip.classList.add('reader-grid-blank-drag-tip');
   dragTip.setAttribute('aria-label', '拖动空白插页调序');
 
   blankCard.appendChild(badgeTag);
@@ -263,9 +265,10 @@ function rebuildReaderGrid() {
     });
   } else {
     var previewGroups = buildDoubleGroups();
-    var blankIndices = new Map();
+    var blankIndices = new Map(), pageIndices = [];
     pageSequence.forEach(function(item, seqIdx) {
       if (item.type === 'blank') blankIndices.set(item.id, seqIdx);
+      else pageIndices[item.pageIndex] = seqIdx;
     });
 
     previewGroups.forEach(function(group, gIdx) {
@@ -278,20 +281,18 @@ function rebuildReaderGrid() {
 
       var badgeEl = spreadRow.querySelector('.reader-grid-spread-badge') || document.createElement('span');
       badgeEl.className = 'reader-grid-spread-badge';
-      var spreadLabel = group.kind === 'cover' ? '封面 Cover' : ('折页 ' + (gIdx + 1));
+      var spreadLabel = group.kind === 'cover' ? '封面' : ('对开 ' + (gIdx + 1));
       badgeEl.innerHTML = spreadLabel + ' <b>[' + (readingDirection === 'rtl' ? '右←左' : '左→右') + ']</b>';
       spreadChildren.push(badgeEl);
 
       if (group.kind === 'wide') {
         var pageIdx = group.pages[0];
-        var seqIdx = pageSequence.findIndex(function(x) { return x.type === 'page' && x.pageIndex === pageIdx; });
-        var card = createGridPageCard(pageIdx, seqIdx >= 0 ? seqIdx : 0);
+        var card = createGridPageCard(pageIdx, pageIndices[pageIdx]);
         if (card) spreadChildren.push(card);
       } else {
         group.slots.forEach(function(slot, sIdx) {
           if (slot !== null) {
-            var seqIdx = pageSequence.findIndex(function(x) { return x.type === 'page' && x.pageIndex === slot; });
-            var card = createGridPageCard(slot, seqIdx >= 0 ? seqIdx : 0);
+            var card = createGridPageCard(slot, pageIndices[slot]);
             if (card) spreadChildren.push(card);
           } else {
             var blankId = group.blankIds[sIdx];
@@ -313,6 +314,7 @@ function rebuildReaderGrid() {
   var usedCards = new Set(pageSequence.map(function(item) { return item.type === 'blank' ? 'blank:' + item.id : 'page:' + item.pageIndex; }));
   readerGridCards.forEach(function(card, key) { if (!usedCards.has(key)) readerGridCards.delete(key); });
   updateGridCurrentPage();
+  if (window.dispatchEvent) window.dispatchEvent(new Event('jmv:reader-grid-update'));
 }
 
 function reconcileReaderGridChildren(parent, desired) {
@@ -488,7 +490,11 @@ function flushReaderGridAfterPop() {
   }
   var cb = readerGridAfterPopCallback;
   readerGridAfterPopCallback = null;
-  if (typeof cb === 'function') cb();
+  // History restores the old scroll position *after* dispatching popstate.
+  // Jump on the next frame so that restoration cannot undo the thumbnail selection.
+  if (typeof cb === 'function') requestAnimationFrame(function() {
+    if (!readerGridOverlay.classList.contains('show')) cb();
+  });
 }
 
 function pushReaderGridHistory() {
@@ -505,10 +511,12 @@ function openReaderGrid() {
   if (!readerGridOverlay || !readerGrid) return;
   if (readerGridOverlay.classList.contains('show')) return;
   readerGridOpener = document.activeElement;
+  if (readerMode === 'scroll') activePageIndex = currentPageIdx();
   rebuildReaderGrid();
   readerGridOverlay.inert = false;
   readerGridOverlay.classList.add('show');
   readerGridOverlay.setAttribute('aria-hidden', 'false');
+  if (window.dispatchEvent) window.dispatchEvent(new Event('jmv:reader-grid-open'));
   if (tGridButton) tGridButton.classList.add('active');
   if (!readerGridClosingViaHistory) pushReaderGridHistory();
   if (readerGridClose) readerGridClose.focus({ preventScroll: true });
@@ -524,7 +532,9 @@ function closeReaderGrid(options) {
   }
   clearTimeout(readerGridTypeRefreshTimer);
   readerGridTypeRefreshPending = false;
+  setReaderGridOptions(false);
   readerGridOverlay.classList.remove('show');
+  if (window.dispatchEvent) window.dispatchEvent(new Event('jmv:reader-grid-close'));
   readerGridOverlay.setAttribute('aria-hidden', 'true');
   readerGridOverlay.inert = true;
   if (tGridButton) tGridButton.classList.remove('active');
@@ -593,14 +603,54 @@ if (readerGridOverlay) {
   });
 }
 
+var readerGridMore = document.getElementById('readerGridMore');
+var readerGridOptions = document.getElementById('readerGridOptions');
+function setReaderGridOptions(open, focus) {
+  if (!readerGridOptions || !readerGridMore) return;
+  readerGridOptions.hidden = !open;
+  readerGridMore.setAttribute('aria-expanded', String(open));
+  if (focus) {
+    var target = open ? readerGridOptions.querySelector('[aria-pressed="true"]') : readerGridMore;
+    if (target) target.focus({ preventScroll: true });
+  }
+}
+if (readerGridMore && readerGridOptions) {
+  readerGridMore.addEventListener('click', function(e) {
+    setReaderGridOptions(readerGridOptions.hidden, e.detail === 0);
+  });
+  readerGridOverlay.addEventListener('click', function(event) {
+    if (readerGridOptions.hidden || readerGridMore.contains(event.target)) return;
+    if (!readerGridOptions.contains(event.target)) setReaderGridOptions(false);
+    else if (event.target.closest('button')) setReaderGridOptions(false, true);
+  }, true);
+  readerGridOverlay.addEventListener('keydown', function(event) {
+    if (readerGridOptions.hidden || (event.key !== 'Escape' && event.key !== 'Esc')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setReaderGridOptions(false, true);
+  });
+  readerGridOverlay.addEventListener('focusin', function(event) {
+    if (!readerGridOptions.hidden && !readerGridMore.contains(event.target) && !readerGridOptions.contains(event.target)) {
+      setReaderGridOptions(false);
+    }
+  });
+  readerGrid.addEventListener('scroll', function() {
+    if (!readerGridOptions.hidden) setReaderGridOptions(false, readerGridOptions.contains(document.activeElement));
+  }, { passive: true });
+}
+
+function setReaderGridDoublePreview(enabled) {
+  if (enabled === isGridDoublePreview) return;
+  isGridDoublePreview = enabled;
+  try { localStorage.setItem('jmv-grid-double-preview', isGridDoublePreview ? '1' : '0'); } catch(e) {}
+  rebuildReaderGrid();
+}
+
 if (readerGridDoublePreview) {
   readerGridDoublePreview.addEventListener('click', function(e) {
     e.preventDefault();
     e.stopPropagation();
-    isGridDoublePreview = !isGridDoublePreview;
-    try { localStorage.setItem('jmv-grid-double-preview', isGridDoublePreview ? '1' : '0'); } catch(e) {}
-    rebuildReaderGrid();
-    if (window.toast) toast(isGridDoublePreview ? '已开启缩略图双页对开预览' : '已切换为标准网格缩略图');
+    setReaderGridDoublePreview(!isGridDoublePreview);
   });
 }
 
@@ -620,7 +670,8 @@ if (readerGridReset) {
     e.preventDefault();
     e.stopPropagation();
     var isOriginal = pageSequence.length === originalSequence.length && pageSequence.every(function(item, idx) {
-      return item.type === 'page' && item.pageIndex === originalSequence[idx].pageIndex;
+      var original = originalSequence[idx];
+      return item.type === original.type && (item.type === 'page' ? item.pageIndex === original.pageIndex : item.id === original.id);
     });
     if (isOriginal) {
       if (window.toast) toast('当前已是原始顺序', 'default');
@@ -633,7 +684,7 @@ if (readerGridReset) {
     applySequenceToDOM();
     rebuildReaderGrid();
     if (window.toast) {
-      toast('已恢复原始顺序并清空插页', 'success', {
+      toast(readerConfig.cut ? '已恢复选集原有的顺序和插页' : '已恢复原始顺序并清空插页', 'success', {
         actionLabel: '撤销',
         onAction: function() {
           if (typeof pageSequenceRevision === 'number' && pageSequenceRevision !== expectedRevision) {
@@ -653,8 +704,7 @@ if (readerGridReset) {
 
 if (readerGridPersist) {
   readerGridPersist.addEventListener('change', function() {
-    isSequencePersisted = !!this.checked;
-    saveSequenceState();
+    setSequencePersistence(!!this.checked);
     if (isSequencePersisted) {
       if (window.toast) toast('已开启顺序与插页记忆', 'success');
     } else {

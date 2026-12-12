@@ -16,6 +16,7 @@
         operationMenu: null,
         operationTrigger: null,
         operationsVisible: true,
+        batchMode: false,
         focusAfterHistory: false
     };
 
@@ -134,6 +135,8 @@
         document.querySelectorAll('[data-jmv-upload-link]').forEach(function (uploadLink) {
             uploadLink.href = '/upload_file?path=' + encodeURIComponent(path);
         });
+        if (typeof window.highlightActiveDriver === 'function') window.highlightActiveDriver(path);
+        if (state.active && typeof window.pushRecent === 'function') window.pushRecent(path);
         var pageBack = document.getElementById('btn-back');
         if (pageBack && state.active) {
             pageBack.disabled = state.trail.length <= 1;
@@ -380,10 +383,10 @@
         state.operationMenu = menu;
         state.operationTrigger = trigger;
         var rect = trigger.getBoundingClientRect();
-        var menuRect = menu.getBoundingClientRect();
-        var left = Math.min(window.innerWidth - menuRect.width - 8, rect.right - menuRect.width);
+        // 按展开后的实际尺寸定位，避免动画的缩放值把末尾操作挤出窄屏。
+        var left = Math.min(window.innerWidth - menu.offsetWidth - 8, rect.right - menu.offsetWidth);
         var top = rect.bottom + 4;
-        if (top + menuRect.height > window.innerHeight - 8) top = rect.top - menuRect.height - 4;
+        if (top + menu.offsetHeight > window.innerHeight - 8) top = rect.top - menu.offsetHeight - 4;
         menu.style.left = Math.max(8, left) + 'px';
         menu.style.top = Math.max(8, top) + 'px';
         window.requestAnimationFrame(function () {
@@ -554,7 +557,34 @@
         if (target) focusSelection(path, target.dataset.key);
     }
 
-    function renderColumn(path, active) {
+    // 只有正在浏览的目录可以批量操作，父列仍用于导航。
+    function makeBatchEntry(file, checked) {
+        var row = document.createElement('label');
+        row.className = 'column-entry column-choice' + (checked ? ' is-selected' : '');
+        row.dataset.managePath = decodeURIComponent(file.manage_quoted_path);
+        row.dataset.type = file.type;
+        var box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'row-select';
+        box.dataset.path = file.manage_quoted_path;
+        box.dataset.downloadPath = file.quoted_path;
+        box.checked = checked;
+        var glyph = document.createElement('span');
+        glyph.className = 'column-item-icon';
+        glyph.setAttribute('aria-hidden', 'true');
+        glyph.innerHTML = icon(file.is_link ? 'link' : file.type === 'dir' ? 'folder' : isImageName(file.name) ? 'images' : 'file');
+        var name = document.createElement('span');
+        name.className = 'column-item-name';
+        name.textContent = file.name;
+        row.title = file.name;
+        row.append(box, glyph, name);
+        if (window.JmvRecyclePending && window.JmvRecyclePending.indexOf(row.dataset.managePath) !== -1) {
+            window.setRecycleItemPending(row, true);
+        }
+        return row;
+    }
+
+    function renderColumn(path, active, batchSelection) {
         var entry = state.cache[path] || { status: 'loading', files: [] };
         var column = document.createElement('section');
         column.className = 'finder-column' + (active ? ' is-active' : '');
@@ -584,7 +614,7 @@
 
         var list = document.createElement('div');
         list.className = 'finder-column-list';
-        list.setAttribute('role', 'listbox');
+        list.setAttribute('role', batchSelection ? 'group' : 'listbox');
         list.setAttribute('aria-label', basename(path) + ' 的内容');
         if (entry.status === 'loading') {
             list.appendChild(makeLoadingSkeleton());
@@ -594,6 +624,10 @@
             var files = filteredFiles;
             if (!files.length) {
                 list.appendChild(makeState(keyword ? '没有匹配的文件或文件夹' : '当前目录没有文件或文件夹', path, false));
+            } else if (batchSelection) {
+                files.forEach(function (file) {
+                    list.appendChild(makeBatchEntry(file, batchSelection.has(file.manage_quoted_path)));
+                });
             } else {
                 var selectedKey = selectedItemKey(path, files);
                 var hasVisibleSelection = files.some(function (file) {
@@ -632,9 +666,21 @@
         var prevSet = {};
         previousVisiblePaths.forEach(function (p) { prevSet[normalized(p)] = true; });
         controls.view.style.setProperty('--column-count', String(state.visibleLimit));
+        // 重排和筛选时只保留当前列仍可见的勾选，换目录不带入旧选择。
+        var batchSelection = null;
+        if (state.batchMode) {
+            batchSelection = new Set();
+            var previous = controls.track.querySelector('.finder-column.is-active');
+            if (previous && previous.dataset.path === getActivePath()) {
+                previous.querySelectorAll('.row-select:checked').forEach(function (box) {
+                    batchSelection.add(box.dataset.path);
+                });
+            }
+        }
         controls.track.innerHTML = '';
         paths.forEach(function (path, index) {
-            var colEl = renderColumn(path, index === paths.length - 1);
+            var active = index === paths.length - 1;
+            var colEl = renderColumn(path, active, active ? batchSelection : null);
             var key = normalized(path);
             if (previousVisiblePaths.length && !prevSet[key]) {
                 colEl.classList.add('is-entering');
@@ -650,6 +696,7 @@
         }
         previousVisiblePaths = paths.slice();
         setCurrentPath(getActivePath());
+        if (state.batchMode) updateBatchCount();
     }
 
     function loadVisible() {
@@ -756,7 +803,14 @@
         recalculateVisibleLimit();
         setCurrentPath(getActivePath());
         updateHistory(true);
-        loadVisible();
+        return loadVisible();
+    }
+
+    function setBatchMode(enabled) {
+        if (!state.active || state.batchMode === enabled) return;
+        closeOperationMenu(false);
+        state.batchMode = enabled;
+        render();
     }
 
     function deactivate() {
@@ -807,6 +861,7 @@
     window.JmvColumnView = {
         activate: activate,
         deactivate: deactivate,
+        setBatchMode: setBatchMode,
         getActivePath: getActivePath,
         goBack: goBack,
         setOperationsVisible: setOperationsVisible,

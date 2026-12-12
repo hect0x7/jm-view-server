@@ -39,7 +39,8 @@
   var opener = null;
   document.querySelectorAll('[data-open-favorites-export]').forEach(function(trigger) {
     trigger.addEventListener('click', async function() {
-      opener = trigger;
+      var panel = trigger.closest('.browser-more-panel');
+      opener = panel ? document.getElementById(panel.getAttribute('aria-labelledby')) : trigger;
       dialog.showModal();
       if (busy) return;
       showResult(false);

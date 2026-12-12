@@ -1,1 +1,2 @@
-recursive-include images *.png
+recursive-include images *.png *.jpg *.webp
+include tests/conftest.py

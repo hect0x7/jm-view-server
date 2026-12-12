@@ -13,6 +13,25 @@
     <meta http-equiv="Expires" content="0" />
     <title>文件浏览器 | 离线看本</title>
     <script>(function(){try{var t=localStorage.getItem('jmv-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
+    {% if not request.args %}
+    <script>
+    // 在请求缩略图前恢复位置。直接打开指定目录、回到共享目录和浏览器后退均保留原目标。
+    (function () {
+        if (location.hash || performance.getEntriesByType('navigation')[0]?.type === 'back_forward') return;
+        try {
+            const enabled = localStorage.getItem('jmv-restore-directory');
+            if (enabled === '0' || enabled === 'false') return;
+            const recent = JSON.parse(localStorage.getItem('jmv-recent'));
+            const saved = JSON.parse(localStorage.getItem('jmv-recent-position'));
+            if (!Array.isArray(recent) || !recent.length || (saved && saved.root !== {{ data.defaultPath|tojson }})) return;
+            const path = recent[0];
+            if (typeof path !== 'string' || !path || path.replace(/\/+$/, '') === {{ data.currentPath|tojson }}.replace(/\/+$/, '')) return;
+            window.jmvRestoringDirectory = true;
+            location.replace('/?' + new URLSearchParams({path, resume: '1'}));
+        } catch (error) { window.jmvRestoringDirectory = false; }
+    })();
+    </script>
+    {% endif %}
     <!-- PWA -->
     <link rel="manifest" href="/static/manifest.webmanifest">
     <meta name="theme-color" content="#5b5bd6">
@@ -26,6 +45,8 @@
     <link rel="stylesheet" href="/static/css/column-view.css?t={{ randomArg }}">
     <link rel="stylesheet" href="/static/css/index-page.css?t={{ randomArg }}">
     <link rel="stylesheet" href="/static/css/favorites-export.css?t={{ randomArg }}">
+    <link rel="stylesheet" href="/static/css/discovery.css?t={{ randomArg }}">
+    <link rel="stylesheet" href="/static/css/blindbox.css?t={{ randomArg }}">
     <!-- 首页脚本并行下载、按声明顺序在 DOM 解析完成后执行；避免移动网络下
          多个阻塞脚本串行放大延迟，并确保页面初始化优先于视口外缩略图。 -->
     <script defer src="/static/js/app.js?t={{ randomArg }}"></script>
@@ -36,6 +57,8 @@
     <script defer src="/static/js/common.js?t={{ randomArg }}"></script>
     <script defer src="/static/js/index-page.js?t={{ randomArg }}"></script>
     <script defer src="/static/js/favorites-export.js?t={{ randomArg }}"></script>
+    <script defer src="/static/js/discovery.js?t={{ randomArg }}"></script>
+    <script defer src="/static/js/blindbox.js?t={{ randomArg }}"></script>
 </head>
 
 <body>
@@ -50,7 +73,7 @@
             <!-- 面包屑（承载 #currentPathText，支持点击手输路径） -->
             <div class="crumbs-container" style="flex: 1; min-width: 0; display: flex; align-items: center;">
                 <nav class="crumbs" id="crumbsView" onclick="enablePathEdit()" style="cursor: pointer;" title="点击可手动输入路径跳转">
-                    <a href="javascript:" onclick="changeDir('{{ data.defaultPath }}'); event.stopPropagation();" id="crumbs-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
+                    <a href="javascript:" onclick="changeDir(browserConfig.defaultPath); event.stopPropagation();" id="crumbs-home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></a>
                     {# 总是保留装饰分隔符，并去除首尾斜杠以避免 RTL 截断时尾部斜杠跑到最前面出现 / /D:/... 的情况 #}
                     <span class="sep">/</span>
                     <span class="cur">
@@ -71,58 +94,79 @@
 
         <!-- 路径导航栏 -->
         <div class="path-section">
-            <div class="nav-btns">
-                <button class="btn btn-outline btn-icon" onclick="goBack()" id="btn-back" title="上级目录" aria-label="上级目录">
+            <div class="nav-btns" role="group" aria-label="目录导航">
+                <button type="button" class="btn btn-ghost btn-icon" onclick="goBack()" id="btn-back" title="上级目录" aria-label="上级目录">
                     <span id="backIco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span>
                 </button>
-                <button class="btn btn-outline btn-icon" title="回到共享目录" aria-label="回到共享目录" onclick="changeDir('{{ data.defaultPath }}')">
+                <button type="button" class="btn btn-ghost btn-icon" title="回到共享目录" aria-label="回到共享目录" onclick="changeDir(browserConfig.defaultPath)">
                     <span id="homeIco"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg></span>
                 </button>
-                {% set open_label = '在访达中打开' if data.os_type == 'mac' else ('在资源管理器中打开' if data.os_type == 'windows' else '打开当前文件夹') %}
-                <button class="btn btn-outline btn-icon" onclick="openDir(encodeURIComponent(getCurPath()), false)" title="{{ open_label }}" aria-label="{{ open_label }}">
-                    <span id="openCurIco"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V5h6l2 2h9v3M3 17l3-6h16l-4 9H3z"/></svg></span>
-                </button>
-                <!-- 最近浏览：点击弹出最近访问过的目录 -->
                 <div class="recent-wrap">
-                    <button class="btn btn-outline btn-icon" id="recentBtn" onclick="toggleRecent(event)" title="最近浏览过的目录" aria-label="最近浏览过的目录" aria-expanded="false" aria-controls="recentPanel">
+                    {% set location_label = '驱动器与最近浏览' if data.drivers else '最近浏览' %}
+                    <button type="button" class="btn btn-ghost location-btn" id="recentBtn" onclick="toggleRecent(event)" title="{{ location_label }}"
+                            aria-label="{{ location_label }}" aria-expanded="false" aria-controls="recentPanel">
                         <span id="recentIco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>
+                        <span id="locationLabel">{{ '位置' if data.drivers else '最近' }}</span>
+                        <svg class="location-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
                     </button>
-                    <div class="recent-panel" id="recentPanel" aria-hidden="true">
+                    <div class="recent-panel" id="recentPanel" role="group" aria-label="{{ location_label }}" aria-hidden="true">
+                        {% if data.drivers %}
+                        <div class="recent-title">驱动器</div>
+                        <div class="drivers-row">
+                            {% for driver in data.drivers %}
+                            <a href="javascript:" class="driver-pill" location="{{ driver }}">{{ driver }}</a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
                         <div class="recent-title">最近浏览</div>
                         <div id="recentList"></div>
                     </div>
                 </div>
+                <button type="button" class="btn btn-outline blindbox-current" id="blindboxCurrent"
+                        aria-haspopup="dialog" aria-controls="blindboxDialog" aria-expanded="false"
+                        title="从当前目录及子目录随机试读" aria-label="从当前目录抽盲盒">
+                    <span data-browser-icon="dice" aria-hidden="true"></span>抽盲盒
+                </button>
             </div>
-            <!-- 驱动器列表 -->
-            {% if data.drivers %}
-            <div class="drivers-row">
-                <span>驱动器:</span>
-                {% for driver in data.drivers %}
-                <a href="javascript:" class="driver-pill" location="{{ driver }}">{{ driver }}</a>
-                {% endfor %}
-            </div>
-            {% endif %}
-            <div class="spacer"></div>
-            <!-- 新建文件夹 -->
             <div class="browser-toolbar-actions" role="group" aria-label="文件与收藏操作">
-            <button class="btn btn-outline btn-icon" onclick="createFolder()" title="在当前目录新建文件夹" aria-label="新建文件夹">
-                <span id="mkdirIco"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3zM9 13h6M12 10v6"/></svg></span>
-            </button>
-            <!-- 多选模式 -->
-            <button class="btn btn-outline btn-icon" id="selectModeBtn" onclick="toggleSelectMode()" title="多选批量操作" aria-label="多选批量操作" aria-pressed="false">
-                <span id="selectIco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg></span>
-            </button>
-            <div class="favorites-toolbar-actions" role="group" aria-label="收藏操作">
-              <a href="/favorites" class="btn btn-outline btn-icon" aria-label="收藏图片" title="收藏图片"><span data-favorite-icon="favoriteImages" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg></span></a>
-              <button class="btn btn-outline btn-icon" type="button" data-open-favorites-export aria-label="导出收藏图" title="导出收藏图"><span data-favorite-icon="export" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><circle cx="8" cy="10" r="1.2"/><path d="m3 17 4-4 4 4 3-3 5 5M14 10l7-7m-5 0h5v5"/></svg></span></button>
-            </div>
-            <!-- 书签 + 上传 -->
-            <button class="btn btn-outline btn-icon" id="bookmarksBtn" onclick="toggleBookmarks()" title="收藏目录" aria-label="收藏目录" aria-expanded="false" aria-controls="bookmarks-drawer">
-                <span id="starIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/><path d="M13 10h5v7l-2.5-1.7L13 17z"/></svg></span>
-            </button>
-            <a href="/upload_file?path={{ data.currentPath|urlencode }}" class="btn btn-primary btn-icon" id="uploadLink" title="上传到当前目录" aria-label="上传到当前目录" data-jmv-upload-link>
-                <span id="uploadIco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg></span>
-            </a>
+                <div class="browser-menus" role="group" aria-label="文件操作与图片收藏">
+                    <div class="browser-more">
+                        <button type="button" class="btn btn-ghost toolbar-menu-btn" id="browserMoreBtn" title="更多文件操作"
+                                aria-label="更多文件操作" aria-expanded="false" aria-controls="browserMorePanel">
+                            操作<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div id="browserMorePanel" class="browser-more-panel" role="group" aria-labelledby="browserMoreBtn" hidden>
+                            <button type="button" onclick="createFolder()" title="在当前目录新建文件夹" aria-label="新建文件夹">
+                                <span id="mkdirIco"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3zM9 13h6M12 10v6"/></svg></span> 新建文件夹
+                            </button>
+                            <a href="/upload_file?path={{ data.currentPath|urlencode }}" id="uploadLink" title="上传到当前目录" aria-label="上传到当前目录" data-jmv-upload-link>
+                                <span id="uploadIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg></span> 上传到当前目录
+                            </a>
+                        </div>
+                    </div>
+                    <div class="browser-more">
+                        <button type="button" class="btn btn-ghost toolbar-menu-btn" id="browserFavoritesBtn" title="图片收藏"
+                                aria-label="图片收藏" aria-expanded="false" aria-controls="browserFavoritesPanel">
+                            收藏<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div id="browserFavoritesPanel" class="browser-more-panel" role="group" aria-labelledby="browserFavoritesBtn" hidden>
+                            <a href="/favorites" aria-label="收藏图片" title="收藏图片"><span data-favorite-icon="favoriteImages" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg></span> 收藏图片</a>
+                            <button type="button" data-open-favorites-export aria-label="导出收藏图" title="导出收藏图"><span data-favorite-icon="export" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><circle cx="8" cy="10" r="1.2"/><path d="m3 17 4-4 4 4 3-3 5 5M14 10l7-7m-5 0h5v5"/></svg></span> 导出收藏图</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="browser-shortcuts" role="group" aria-label="常用操作">
+                    <button type="button" class="btn btn-ghost btn-icon" id="selectModeBtn" onclick="toggleSelectMode()" title="多选批量操作" aria-label="多选批量操作" aria-pressed="false">
+                        <span id="selectIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="m8 12 3 3 5.5-6"/></svg></span>
+                    </button>
+                    {% set open_label = '在访达中打开' if data.os_type == 'mac' else ('在资源管理器中打开' if data.os_type == 'windows' else '打开当前文件夹') %}
+                    <button type="button" class="btn btn-ghost btn-icon" id="openCurrentDirBtn" onclick="openDir(encodeURIComponent(getCurPath()), false)" title="{{ open_label }}" aria-label="{{ open_label }}">
+                        <span id="openCurIco" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V5h6l2 2h9v3M3 17l3-6h16l-4 9H3z"/></svg></span>
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-icon" id="bookmarksBtn" onclick="toggleBookmarks()" title="收藏目录" aria-label="收藏目录" aria-expanded="false" aria-controls="bookmarks-drawer">
+                        <span id="starIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/><path d="M13 10h5v7l-2.5-1.7L13 17z"/></svg></span>
+                    </button>
+                </div>
             </div>
         </div>
 
@@ -216,7 +260,6 @@
                             <!-- 日期列 -->
                             <div class="text-sm date-col">{{ file.ctime }}</div>
 
-                            <!-- 操作列：仅常驻“看本”，其余收进“更多操作”下拉（todo #1） -->
                             <div class="file-action-col">
                                 {# 看本功能：允许图片文件夹及单个图片文件 #}
                                 {% if file.jm_view and ('dir' in file.type or file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'))) %}
@@ -343,7 +386,8 @@
                                 <span>{{ file.ctime }}</span>
                             </div>
                         </div>
-                        {% if file.jm_view and ('dir' in file.type or file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'))) %}
+                        {% set readable = file.jm_view and ('dir' in file.type or file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'))) %}
+                        {% if readable %}
                         <div class="card-jmview-btn">
                             <a href="javascript:" class="action-btn"
                                onclick="event.stopPropagation();openJmView('{{ file.quoted_path }}', '{{ file.type }}')">看本</a>
@@ -462,6 +506,7 @@
     'revealLabel': '在访达中显示' if data.os_type == 'mac' else ('在资源管理器中显示' if data.os_type == 'windows' else '在文件管理器中显示')
 } | tojson }}</script>
 {% with export_current_directory=true %}{% include 'favorites_export.html' %}{% endwith %}
+{% include 'blindbox.html' %}
 </body>
 
 </html>

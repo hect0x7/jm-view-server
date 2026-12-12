@@ -371,6 +371,7 @@ function initSettingsPage() {
     });
     window.addEventListener('storage', function(event) {
       var definition = prefs.definitions[prefName];
+      if (event.key === null) return render(!!prefs.get(prefName));
       if (definition && event.key === definition.key) {
         render(event.newValue == null ? !!definition.fallback : (event.newValue === '1' || event.newValue === 'true'));
       }
@@ -517,6 +518,7 @@ function initSettingsPage() {
   });
 
   bindSegment('browserViewSegment', 'browserView');
+  bindDeferredSwitch('restoreLastDirectory', 'restoreLastDirectory', '已保存，下次打开文件浏览时生效');
   bindDeferredSwitch('sidebarCollapsed', 'sidebarCollapsed', '已保存，刷新页面后生效');
   bindDeferredSwitch('browserOperations', 'browserOperations', '分栏操作入口设置已即时生效');
   bindDeferredSwitch('confirmRecycle', 'confirmRecycle', '回收站确认设置已即时生效');
@@ -527,7 +529,7 @@ function initSettingsPage() {
       var app = document.querySelector('.app');
       app.classList.remove('sidebar-collapsed');
       app.style.removeProperty('--sidebar-w');
-      document.getElementById('sidebarCollapsed').setAttribute('aria-checked', 'false');
+      syncSidebarCollapseButton(false);
       notify('侧栏宽度已恢复');
     }, { keepFocus: true });
   });
@@ -688,7 +690,7 @@ function initSettingsPage() {
   document.querySelectorAll('[data-clear]').forEach(function(button) {
     button.addEventListener('click', function() {
       var type = button.dataset.clear;
-      var labels = { bookmarks: '全部收藏目录', recent: '全部最近访问记录', progress: '全部漫画阅读进度' };
+      var labels = { bookmarks: '全部收藏目录', recent: '最近目录和上次浏览位置', progress: '全部漫画阅读进度' };
       var shared = window.JmvSync && window.JmvSync.allows(type);
       var confirmPromise = window.JmvModal
         ? JmvModal.confirm({
@@ -705,7 +707,10 @@ function initSettingsPage() {
         runSettingsUpdate(button, function() {
           if (shared) window.JmvSync.clearScope(type);
           if (type === 'bookmarks') localStorage.removeItem('plugin_jm_bookmarks');
-          if (type === 'recent') localStorage.removeItem('jmv-recent');
+          if (type === 'recent') {
+            localStorage.removeItem('jmv-recent');
+            localStorage.removeItem('jmv-recent-position');
+          }
           if (type === 'progress') {
             prefs.clearPrefix('jmv-progress:');
             prefs.clearPrefix('jmv-sync-progress:');

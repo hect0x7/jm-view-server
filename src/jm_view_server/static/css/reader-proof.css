@@ -1,0 +1,18 @@
+/* 校对反馈跟在缩略图的工具栏下方，保留画板的滚动位置。 */
+.reader-proof-notice {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 10px;
+  min-height: 44px; padding: 0 2px 0 14px; margin-top: 10px;
+  border-radius: 12px; font-size: 14px; line-height: 1.5;
+  color: #e1e0f3; background: color-mix(in srgb, var(--brand) 17%, #191b27);
+}
+#readerProofMessage { flex: 1; padding: 8px 0; overflow-wrap: anywhere; }
+#readerProofUndo {
+  flex: none; min-width: 48px; min-height: 44px; border: 0; padding: 0 8px; border-radius: 9px;
+  color: var(--grid-accent); background: transparent; font-weight: 650; font-size: 14px; cursor: pointer;
+}
+#readerProofUndo:hover { background: #ffffff0d; color: white; }
+#readerProofDismiss { min-width: 44px; min-height: 44px; }
+#readerProofDismiss svg { width: 18px; height: 18px; }
+@media (max-width: 560px) {
+  .reader-proof-notice { font-size: 13px; gap: 2px; padding-left: 12px; margin-top: 7px; }
+}

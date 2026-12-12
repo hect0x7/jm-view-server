@@ -139,6 +139,10 @@ window.addEventListener('jmv:reader-image-replaced', function(event) {
   cancelImageHold();
   if (imageActionTarget === event.detail.previous) imageActionTarget = event.detail.image;
 });
+// 长按后松手，触屏浏览器可能把合成点击发给刚出现的遮罩或操作按钮。
+stream.addEventListener('touchend', function(event) {
+  if (event.cancelable && imageActions.classList.contains('show')) event.preventDefault();
+}, {passive: false});
 stream.addEventListener('contextmenu', function(event) { if (event.target.closest && event.target.closest('.page-img')) event.preventDefault(); });
 stream.addEventListener('dragstart', function(event) { if (event.target.closest && event.target.closest('.page-img')) event.preventDefault(); });
 

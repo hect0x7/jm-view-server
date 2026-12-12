@@ -179,6 +179,17 @@
     transition: background-color var(--dur-fast, 150ms) var(--ease-out, ease), box-shadow var(--dur-fast, 150ms) var(--ease-out, ease);
 }
 
+.column-choice {
+    grid-template-columns: 18px 19px minmax(0, 1fr);
+    gap: 7px;
+    min-height: 44px;
+    padding: 0 7px;
+    cursor: pointer;
+}
+.column-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--brand); cursor: pointer; }
+.column-choice:hover { background: var(--surface-hover); }
+.column-choice:focus-within { outline: 2px solid var(--brand); outline-offset: -2px; }
+
 .column-entry.is-selected {
     background: var(--brand-soft);
     box-shadow: inset 3px 0 0 var(--brand);
@@ -299,6 +310,7 @@
     min-width: 150px;
     max-width: min(180px, calc(100vw - 24px));
     max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: 5px;
@@ -386,7 +398,6 @@
 @media (max-width: 860px) {
     .app.column-mode .page-head-text { display: none; }
     .app.column-mode .page-head { align-items: center; }
-    .app.column-mode #selectModeBtn { display: none; }
     .column-view-toolbar { display: flex; }
     .column-operations-toggle { min-height: 44px; }
     .column-back { min-height: 44px; }
@@ -398,6 +409,9 @@
     .column-item-actions { width: 44px; height: 44px; margin-right: 0; }
     .column-more-button { width: 44px; height: 44px; opacity: 1; }
     .column-more-button::before { inset: 7px; }
+}
+
+@media (max-width: 860px), (hover: none), (pointer: coarse) {
     .column-operation-item { min-height: 44px; padding-block: 12px; }
 }
 

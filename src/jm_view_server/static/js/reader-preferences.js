@@ -21,6 +21,12 @@ var rawPages = Array.from(pages);
 var originalSequence = rawPages.map(function(p, i) {
   return { type: 'page', pageIndex: i };
 });
+// An edition's blank sheets belong to its initial layout, including after "恢复默认".
+if (readerConfig.cut) {
+  readerConfig.cutBlanks.forEach(function(blank) {
+    originalSequence.splice(blank.at, 0, { type: 'blank', id: blank.id });
+  });
+}
 
 function cloneSequence(seq) {
   return seq.map(function(item) {
@@ -28,10 +34,10 @@ function cloneSequence(seq) {
   });
 }
 
-// 记忆开关状态：默认关闭 (false)，刷新重置
+// 首次调序即记住。只有用户明确关闭过的册才使用临时排序。
 var isSequencePersisted = (function() {
   try {
-    return localStorage.getItem(PERSIST_SEQUENCE_KEY) === '1';
+    return localStorage.getItem(PERSIST_SEQUENCE_KEY) !== '0';
   } catch (e) {
     return false;
   }
@@ -41,52 +47,158 @@ var isSequencePersisted = (function() {
 var pageSequence = cloneSequence(originalSequence);
 var pageSequenceRevision = 0;
 
+// Old local records only had indices. New records also follow the image if
+// other files are inserted/removed. Keep rawPages unchanged for links and progress.
+function restoreLocalReaderSequence(saved) {
+  if (!Array.isArray(saved) || !saved.length) return;
+  var files = new Map(), seenPages = new Set(), seenBlanks = new Set(), result = [];
+  if (saved.some(function(item) { return item && item.file; })) {
+    rawPages.forEach(function(page, i) {
+      var file = localReaderFile(i);
+      if (file) files.set(file, i);
+    });
+  }
+  saved.forEach(function(item, position) {
+    if (!item) return;
+    if (item.type === 'blank') {
+      var id = item.id;
+      if (typeof id !== 'string' || !id || seenBlanks.has(id)) id = 'restored-' + position;
+      while (seenBlanks.has(id)) id += '-';
+      seenBlanks.add(id);
+      result.push({type: 'blank', id: id});
+    } else if (item.type === 'page') {
+      var index = item.file ? files.get(item.file) : item.pageIndex;
+      if (!Number.isInteger(index) || index < 0 || index >= rawPages.length || seenPages.has(index)) return;
+      seenPages.add(index);
+      result.push({type: 'page', pageIndex: index});
+    }
+  });
+  if (!seenPages.size) return;
+  rawPages.forEach(function(page, i) {
+    if (!seenPages.has(i)) result.push({type: 'page', pageIndex: i});
+  });
+  pageSequence = result;
+}
+
 // 若开启了记忆，则尝试恢复保存的序列
 if (isSequencePersisted) {
   try {
     var savedSeqRaw = localStorage.getItem(CUSTOM_SEQUENCE_KEY);
-    if (savedSeqRaw) {
-      var parsedSeq = JSON.parse(savedSeqRaw);
-      if (Array.isArray(parsedSeq) && parsedSeq.length) {
-        var validSeq = parsedSeq.filter(function(item) {
-          if (!item) return false;
-          if (item.type === 'blank') return true;
-          if (item.type === 'page' && typeof item.pageIndex === 'number' && item.pageIndex >= 0 && item.pageIndex < rawPages.length) return true;
-          return false;
-        });
-        if (validSeq.length) pageSequence = validSeq;
-      }
-    }
+    if (savedSeqRaw) restoreLocalReaderSequence(JSON.parse(savedSeqRaw));
   } catch (e) {}
 }
 
 function saveSequenceState() {
   if (typeof pageSequenceRevision === 'number') pageSequenceRevision++;
-  var ranges = typeof ALBUM_RANGES === 'undefined' ? [{start: 0, end: rawPages.length - 1, path: readerConfig.albumPath}] : ALBUM_RANGES;
-  ranges.forEach(function(range) {
-    var sequence = pageSequence.filter(function(item, index) {
-      var pageIndex = item.pageIndex;
-      if (item.type === 'blank') {
-        var next = pageSequence.slice(index + 1).find(function(other) { return other.type === 'page'; });
-        var previous = pageSequence.slice(0, index).reverse().find(function(other) { return other.type === 'page'; });
-        pageIndex = next ? next.pageIndex : previous ? previous.pageIndex : range.start;
-      }
-      return pageIndex >= range.start && pageIndex <= range.end;
-    });
-    var album = readerConfig.favorites ? 'favorites' : range.path;
-    var localSequence = sequence.map(function(item) { return item.type === 'blank' ? {type: 'blank', id: item.id} : {type: 'page', pageIndex: item.pageIndex - range.start}; });
-    try {
-      if (isSequencePersisted) {
-        localStorage.setItem('jmv-persist-seq:' + album, '1');
-        localStorage.setItem('jmv-custom-seq:' + album, JSON.stringify(localSequence));
-      } else {
-        localStorage.removeItem('jmv-persist-seq:' + album);
+  persistReaderSequence();
+}
+
+function persistReaderSequence() {
+  var sync = window.JmvReaderMemory && !readerConfig.favorites && !readerConfig.cut;
+  if (!isSequencePersisted) {
+    // 只有主动关掉记忆时才有待清理的册。临时编辑不能抹去其他设备刚保存的排序。
+    rememberedAlbums.forEach(function(sequence, album) {
+      try {
+        localStorage.setItem('jmv-persist-seq:' + album, '0');
         localStorage.removeItem('jmv-custom-seq:' + album);
-      }
+      } catch (error) {}
+      if (sync) JmvReaderMemory.sequence(album, null);
+    });
+    rememberedAlbums.clear();
+    return;
+  }
+  var ranges = typeof ALBUM_RANGES === 'undefined' ? [{start: 0, end: rawPages.length - 1, path: readerConfig.albumPath}] : ALBUM_RANGES;
+  splitSequenceByAlbum(ranges).forEach(function(group) {
+    var range = group.range, sequence = group.items;
+    var album = readerConfig.favorites ? 'favorites' : range.path;
+    var tracked = rememberedAlbums.has(album);
+    var previous = tracked ? rememberedAlbums.get(album) : range.beforeAppend;
+    if (previous && previous.length === sequence.length && sequence.every(function(item, i) {
+      return item.type === previous[i].type && item.pageIndex === previous[i].pageIndex && item.id === previous[i].id;
+    })) return;
+    // 追加时按自然顺序显示，未改过的后续册可能另有独立的记忆，不要覆盖。
+    if (!tracked && range.start > 0 && sequence.length === range.end - range.start + 1 &&
+        sequence.every(function(item, i) { return item.pageIndex === range.start + i; })) return;
+    rememberedAlbums.set(album, sequence);
+    try {
+      var localSequence = localReaderSequence(sequence, range.start);
+      localStorage.setItem('jmv-persist-seq:' + album, '1');
+      localStorage.setItem('jmv-custom-seq:' + album, JSON.stringify(localSequence));
     } catch (error) {}
-    if (window.JmvReaderMemory && !readerConfig.favorites) JmvReaderMemory.sequence(album, isSequencePersisted ? sequence.map(function(item) {
+    if (sync) JmvReaderMemory.sequence(album, sequence.map(function(item) {
       return item.type === 'blank' ? {type: 'blank', id: item.id} : {type: 'page', path: JmvReaderMemory.imagePath(rawPages[item.pageIndex].querySelector('.page-img'))};
-    }) : null);
+    }));
+  });
+}
+
+// 记录本次实际写过的册。切换记忆始终包括打开的本册，不波及只读过的连播册。
+var rememberedAlbums = new Map();
+function setSequencePersistence(enabled) {
+  isSequencePersisted = enabled;
+  rememberedAlbums.set(ALBUM_ID, null);
+  // 切换记忆没有改动画板，不应让校对和恢复默认的撤销失效。
+  persistReaderSequence();
+}
+
+function splitSequenceByAlbum(ranges) {
+  var owners = [], previous = null, blanks = [];
+  var groups = ranges.map(function(range) {
+    var group = { range: range, items: [] };
+    for (var i = range.start; i <= range.end; i++) owners[i] = group;
+    return group;
+  });
+  function flushBlanks(next) {
+    blanks.forEach(function(blank) {
+      var atEnd = previous && previous.range.trailingBlanks && previous.range.trailingBlanks.has(blank.id);
+      var owner = atEnd ? previous : next || previous;
+      if (owner) owner.items.push(blank);
+    });
+    blanks.length = 0;
+  }
+  pageSequence.forEach(function(item) {
+    if (item.type === 'blank') { blanks.push(item); return; }
+    var group = owners[item.pageIndex];
+    if (!group) return;
+    flushBlanks(group);
+    group.items.push(item);
+    previous = group;
+  });
+  flushBlanks(null);
+  return groups;
+}
+
+function localReaderFile(index) {
+  // Editions can repeat the same file; their storage key already fingerprints the whole edition.
+  if (readerConfig.cut) return '';
+  var page = rawPages[index];
+  var image = page && page.querySelector('.page-img');
+  var source = image && image.getAttribute && image.getAttribute('data-original');
+  if (!source) return '';
+  var path = new URL(source, location.origin).searchParams.get('path');
+  if (!path || readerConfig.favorites) return path;
+  return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+}
+
+function localReaderSequence(sequence, start) {
+  return sequence.map(function(item) {
+    if (item.type === 'blank') return {type: 'blank', id: item.id};
+    var entry = {type: 'page', pageIndex: item.pageIndex - start};
+    var file = localReaderFile(item.pageIndex);
+    if (file) entry.file = file;
+    return entry;
+  });
+}
+
+// During startup the grid and navigation modules are not loaded yet. Only
+// reconcile existing page nodes, without touching the lazy image sources.
+function applyReaderPageOrder() {
+  var cursor = stream.firstElementChild;
+  pageSequence.forEach(function(item) {
+    if (item.type !== 'page') return;
+    var page = rawPages[item.pageIndex];
+    if (!page || page.parentNode !== stream) return;
+    if (page === cursor) cursor = cursor.nextElementSibling;
+    else stream.insertBefore(page, cursor);
   });
 }
 
@@ -95,19 +207,13 @@ function applySequenceToDOM(options) {
   options = options || {};
 
   // 空白页的变更只需重新编组，保留已挂载的原图节点。
-  if (!options.blanksOnly) {
-    var pageItems = pageSequence.filter(function(item) { return item.type === 'page'; });
-    pageItems.forEach(function(item) {
-      var el = rawPages[item.pageIndex];
-      if (el && el.parentNode === stream) {
-        stream.appendChild(el);
-      }
-    });
-  }
+  if (!options.blanksOnly) applyReaderPageOrder();
 
   // 2. 双页模式下重新构建双页组
   if (readerMode === 'double') {
     rebuildDoubleGroups(activePageIndex, { scroll: false });
+  } else if (readerInitialized) {
+    updateProgress(currentPageIdx());
   }
 
   // 3. 更新统计状态与控件
@@ -121,6 +227,7 @@ function updateInsertPageButtonState() {
 var stream = document.getElementById('stream');
 // 默认使用适宽
 stream.classList.add('fit-width');
+if (isSequencePersisted) applyReaderPageOrder();
 
 // ---------- 项9：护眼滤镜（暖光，切换并记忆） ----------
 function applyEye(on, persist) {
@@ -462,7 +569,20 @@ function appendNextAlbumData(res) {
   // Page identities must follow the original array, never the reordered DOM.
   var startIdx = rawPages.length;
   var newImagesCount = res.images.length;
-  var wasAtPagedEnd = isPagedMode() && activePageIndex === startIdx - 1;
+  var lastPage = pageSequence.slice().reverse().find(function(item) { return item.type === 'page'; });
+  var wasAtPagedEnd = isPagedMode() && lastPage && activePageIndex === lastPage.pageIndex;
+
+  // 追加一本本身不算编辑。旧册末尾的手动留白仍归旧册，不能变成下一册的插页。
+  if (ALBUM_RANGES.length === 1) ALBUM_RANGES[0].beforeAppend = pageSequence.slice();
+  var previousRange = lastPage && ALBUM_RANGES.find(function(range) {
+    return range.start <= lastPage.pageIndex && lastPage.pageIndex <= range.end;
+  });
+  if (previousRange) {
+    for (var end = pageSequence.length - 1; end >= 0 && pageSequence[end].type === 'blank'; end--) {
+      if (!previousRange.trailingBlanks) previousRange.trailingBlanks = new Set();
+      previousRange.trailingBlanks.add(pageSequence[end].id);
+    }
+  }
 
   res.images.forEach(function(imgData, localIdx) {
     var globalIdx = startIdx + localIdx;
@@ -498,32 +618,26 @@ function appendNextAlbumData(res) {
     title: res.title
   });
 
-  var ps = document.getElementById('pageselect');
-  if (ps) {
-    for (var i = 0; i < newImagesCount; i++) {
-      var pageNum = startIdx + i + 1;
-      var opt = document.createElement('option');
-      opt.value = String(startIdx + i);
-      opt.textContent = pageNum + '/' + TOTAL;
-      ps.appendChild(opt);
+  // 保留两个下拉列表中已选的原图，同时更新前面各册的总页数。
+  ['pageselect', 'jumpSelect'].forEach(function(id) {
+    var select = document.getElementById(id);
+    if (!select) return;
+    for (var i = 0; i < TOTAL; i++) {
+      var opt = select.children[i];
+      if (!opt) {
+        opt = document.createElement('option');
+        opt.value = String(i);
+        select.appendChild(opt);
+      }
+      opt.textContent = id === 'pageselect' ? (i + 1) + '/' + TOTAL : '第 ' + (i + 1) + ' / ' + TOTAL + ' 页';
     }
-  }
-
-  var js = document.getElementById('jumpSelect');
-  if (js) {
-    for (var i = 0; i < newImagesCount; i++) {
-      var pageNum = startIdx + i + 1;
-      var opt = document.createElement('option');
-      opt.value = String(startIdx + i);
-      opt.textContent = '第 ' + pageNum + ' / ' + TOTAL + ' 页';
-      js.appendChild(opt);
-    }
-  }
+  });
   rebuildReaderGrid();
   rebuildDoubleGroups(activePageIndex, { scroll: false });
   // Register new images only after all indices and album ranges are available.
   if (window.JmvImageLoader) JmvImageLoader.scan(streamEl);
   if (wasAtPagedEnd) gotoPage(startIdx);
+  else if (readerMode !== 'double') updateProgress(currentPageIdx());
 }
 
 // ---------- 图片临时旋转：由图片操作面板选择方向 ----------

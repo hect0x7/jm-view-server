@@ -74,11 +74,11 @@ html.reader-header-prehidden .reader-top { display: none; }
   .r-btn:hover { background: var(--surface-hover); color: var(--text); }
 }
 .r-btn svg { width: 20px; height: 20px; }
-.reader-title { min-width: 0; flex: 1; direction: rtl; text-align: left; }
+.reader-title { min-width: 0; flex: 1; text-align: left; }
 .reader-title b {
-  font-size: 14px; font-weight: 500; display: block;
+  font-size: 15px; font-weight: 600; display: block;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  color: var(--text); font-family: var(--font-mono); direction: ltr;
+  color: var(--text); font-family: var(--font-sans);
 }
 .r-progress { font-family: var(--font-mono); font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
 

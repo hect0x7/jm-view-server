@@ -21,19 +21,34 @@
   <main class="main">
     <div class="topbar"><a class="btn btn-outline" href="/"><span data-favorite-icon="arrowLeft" aria-hidden="true"></span>返回文件浏览</a></div>
     <div class="content favorites-content">
-      <div class="favorites-head">
-        <div class="favorites-title"><span class="favorites-feature-icon" data-favorite-icon="favoriteImages" aria-hidden="true"></span><div><h1>收藏图片</h1><p>把喜欢的画面留下来 · 阅读时长按原图收藏</p></div></div>
-      </div>
-      <section class="favorites-library-card">
-        <div class="favorites-library-summary"><span class="favorites-feature-icon" data-favorite-icon="images" aria-hidden="true"></span><div><h2>你的原图收藏库</h2><p><b id="favoriteTotalCount">{{ images|length }}</b> 张收藏 · <b id="favoriteAvailableCount">{{ available_count|default(0) }}</b> 张原图可用</p></div></div>
-        <div class="favorites-library-actions" role="group" aria-label="收藏库操作">
-          {% if images %}<a class="btn btn-outline favorite-icon-button" id="readFavorites" href="/jm_view?favorites=1" aria-label="看本收藏图" title="看本收藏图"><span data-favorite-icon="book" aria-hidden="true"></span></a>{% endif %}
-          <button class="btn btn-primary favorite-icon-button" type="button" data-open-favorites-export aria-label="导出收藏图" title="导出收藏图"><span data-favorite-icon="export" aria-hidden="true"></span></button>
+      <header class="favorites-head">
+        <div class="favorites-title">
+          <span class="favorites-feature-icon" data-favorite-icon="favoriteImages" aria-hidden="true"></span>
+          <div><h1>收藏图片</h1><p><b id="favoriteTotalCount">{{ images|length }}</b> 张收藏 · <b id="favoriteAvailableCount">{{ available_count|default(0) }}</b> 张原图可用</p></div>
         </div>
-        <p class="favorites-library-note">可复制、复制并清空收藏或移动原图，同名文件自动加序号。</p>
-      </section>
+        <div class="favorites-library-actions" role="group" aria-label="收藏库操作">
+          <a class="btn btn-primary" id="readFavorites" href="/jm_view?favorites=1" title="看本收藏图" {% if not available_count %}hidden{% endif %}><span data-favorite-icon="book" aria-hidden="true"></span>阅读收藏</a>
+          <button class="btn btn-outline" type="button" data-open-favorites-export title="复制或移动收藏原图" {% if not available_count %}hidden{% endif %}><span data-favorite-icon="export" aria-hidden="true"></span>导出原图</button>
+        </div>
+      </header>
+      <nav class="favorites-features" aria-label="使用收藏图片">
+        <a href="/radio" id="openRadio" class="favorite-feature">
+          <span class="favorite-feature-mark" data-favorite-icon="shuffle" aria-hidden="true"></span>
+          <span><strong>随机浏览</strong><small>上下换收藏，左右翻原书</small></span>
+          <span data-favorite-icon="chevronRight" aria-hidden="true"></span>
+        </a>
+        <a href="/cuts" id="openCuts" class="favorite-feature">
+          <span class="favorite-feature-mark" data-favorite-icon="clapper" aria-hidden="true"></span>
+          <span><strong>导演剪辑版</strong><small>从不同漫画里挑几页，合成一本选集</small></span>
+          <span data-favorite-icon="chevronRight" aria-hidden="true"></span>
+        </a>
+      </nav>
       <div class="favorites-section-title"><h2>收藏记录</h2><span>按收藏时间排列 · 最新在前</span></div>
-      <div class="favorites-empty" id="favoritesEmpty" {% if images %}hidden{% endif %}><span data-favorite-icon="images" aria-hidden="true"></span><p>{{ error|default('还没有收藏图片，去阅读页长按喜欢的图片打开操作面板即可收藏。') }}</p></div>
+      <div class="favorites-empty" id="favoritesEmpty" {% if images %}hidden{% endif %}>
+        <span data-favorite-icon="images" aria-hidden="true"></span>
+        <p>{{ error|default('还没有收藏图片。阅读时长按喜欢的画面，再点「收藏图片」。') }}</p>
+        <a class="btn btn-outline" href="/">去浏览文件</a>
+      </div>
       <div class="favorites-grid">
         {% for image in images %}
         <article class="favorite-card" data-path="{{ image.path }}" data-available="{{ '1' if image.available else '0' }}">
@@ -46,7 +61,14 @@
             <div class="favorite-caption"><span data-favorite-icon="images" aria-hidden="true"></span><h3 title="{{ image.name }}">{{ image.name }}</h3><span class="favorite-size">{{ image.size_label }}</span></div>
             <div class="favorite-source"><span data-favorite-icon="folder" aria-hidden="true"></span><span title="{{ image.path }}">{{ image.path }}</span></div>
             <dl class="favorite-metadata"><div><dt>收藏时间</dt><dd><time data-favorite-time="{{ image.created_at }}"></time></dd></div><div><dt>文件修改</dt><dd>{% if image.modified_at %}<time data-favorite-time="{{ image.modified_at }}"></time>{% else %}不可用{% endif %}</dd></div></dl>
-            <div class="favorite-actions" role="group" aria-label="图片操作"><a class="btn btn-ghost favorite-icon-button" href="/?path={{ image.parent|urlencode }}" aria-label="打开来源目录" title="打开来源目录"><span data-favorite-icon="folder" aria-hidden="true"></span></a><button class="btn btn-ghost favorite-icon-button" type="button" data-favorite-action="copy-path" aria-label="复制原图路径" title="复制原图路径"><span data-favorite-icon="copy" aria-hidden="true"></span></button><button class="btn btn-ghost favorite-icon-button favorite-remove" type="button" aria-label="取消收藏" title="取消收藏"><span data-favorite-icon="favoriteImages" aria-hidden="true"></span></button></div>
+            <div class="favorite-actions" role="group" aria-label="图片操作">
+              {% if image.available %}
+              <a class="btn favorite-read" href="/jm_view?path={{ image.parent|urlencode }}&amp;image={{ image.path|urlencode }}&amp;from=favorites" title="从收藏的这一页开始阅读原本"><span data-favorite-icon="book" aria-hidden="true"></span>从这页读</a>
+              {% endif %}
+              <a class="btn btn-ghost favorite-icon-button" href="/?path={{ image.parent|urlencode }}" aria-label="打开来源目录" title="打开来源目录"><span data-favorite-icon="folder" aria-hidden="true"></span></a>
+              <button class="btn btn-ghost favorite-icon-button" type="button" data-favorite-action="copy-path" aria-label="复制原图路径" title="复制原图路径"><span data-favorite-icon="copy" aria-hidden="true"></span></button>
+              <button class="btn btn-ghost favorite-icon-button favorite-remove" type="button" aria-label="取消收藏" title="取消收藏"><span data-favorite-icon="favoriteImages" aria-hidden="true"></span></button>
+            </div>
           </div>
         </article>
         {% endfor %}

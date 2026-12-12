@@ -11,12 +11,15 @@ from flask import Flask, abort, jsonify, request, session
 from .files import FileManager
 from .message import MessageManager
 from .favorites import FavoriteManager
+from .cuts import CutManager
 from .sync import SyncManager
-from .routes import FileRoutesMixin, PageRoutesMixin, ServiceRoutesMixin, TransferRoutesMixin, SyncRoutesMixin
+from .routes import (FileRoutesMixin, PageRoutesMixin, ServiceRoutesMixin, TransferRoutesMixin,
+                     SyncRoutesMixin, CutRoutesMixin, DiscoveryRoutesMixin)
 
 
 # noinspection PyMethodMayBeStatic
-class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRoutesMixin, SyncRoutesMixin):
+class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRoutesMixin,
+               SyncRoutesMixin, CutRoutesMixin, DiscoveryRoutesMixin):
     DEFAULT_PORT = 80
     # 匹配移动端设备的正则表达式
     MATCH_EXP = 'Android|webOS|iPhone|iPad|iPod|BlackBerry'
@@ -103,6 +106,7 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         # 初始化消息管理器
         self.message_manager = MessageManager()
         self.favorite_manager = FavoriteManager()
+        self.cut_manager = CutManager()
         self.sync_manager = SyncManager()
 
     @classmethod
@@ -253,21 +257,8 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
             return False
 
     def mobile_check(self):
-        """
-        设备类型检查
-        """
-        try:
-            if session.mobile == 'yes':
-                return True
-            elif session.mobile == 'no':
-                return False
-        except AttributeError:
-            if re.search(self.MATCH_EXP, request.headers.get('User-Agent', '')):
-                session.mobile = 'yes'
-                return True
-            else:
-                session.mobile = 'no'
-                return False
+        # 主模板已响应式。保留兼容判断，但设备类型与登录会话无关。
+        return bool(re.search(self.MATCH_EXP, request.headers.get('User-Agent', '')))
 
     def url_format(self, device_isMobile, default_load_url):
         """
@@ -287,6 +278,15 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
     def register_routes(self):
         # 添加路由
         self.app.add_url_rule('/jm_view', 'jm_view', self.jm_view, methods=['GET'])
+        self.app.add_url_rule('/explore', 'explore', self.explore, methods=['GET'])
+        self.app.add_url_rule('/radio', 'radio', self.radio, methods=['GET'])
+        self.app.add_url_rule('/blindbox', 'blindbox', self.blindbox, methods=['GET'])
+        self.app.add_url_rule('/api/radio/context', 'api_radio_context', self.api_radio_context, methods=['GET'])
+        self.app.add_url_rule('/api/blindbox', 'api_blindbox', self.api_blindbox, methods=['GET'])
+        self.app.add_url_rule('/cuts', 'cuts_page', self.cuts_page, methods=['GET'])
+        self.app.add_url_rule('/api/cuts', 'api_cuts', self.api_cuts, methods=['GET', 'POST'])
+        self.app.add_url_rule('/api/cuts/<cut_id>', 'api_cut', self.api_cut, methods=['GET', 'PUT', 'DELETE'])
+        self.app.add_url_rule('/api/cuts/<cut_id>/cbz', 'api_cut_cbz', self.api_cut_cbz, methods=['GET'])
         self.app.add_url_rule("/view_file/", 'view_file', self.view_file, methods=['GET'], strict_slashes=False)
         self.app.add_url_rule('/', 'index', self.index, methods=['GET'])
         self.app.add_url_rule('/login', 'login', self.login, methods=['GET', 'POST'])

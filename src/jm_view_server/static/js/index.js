@@ -249,21 +249,26 @@ window.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // Preview Image Interaction（仅桌面精确指针启用 7.5 倍预览放大，避免触屏误触闪烁）
+    // 仅桌面精确指针启用悬停预览，避免触屏误触闪烁。
     const canHoverPreview = !window.matchMedia || window.matchMedia('(hover: hover) and (pointer: fine)').matches;
     const previewImages = canHoverPreview ? document.querySelectorAll('.preview-img') : [];
 
     function applyDynamicOrigin(img) {
-        const rect = img.getBoundingClientRect();
+        const rect = img.parentElement.getBoundingClientRect();
         const parent = img.closest('.content') || document.body;
         const parentRect = parent.getBoundingClientRect();
-        if (rect.top - 208 < parentRect.top) {
-            img.style.transformOrigin = 'top right';
-        } else if (rect.bottom + 208 > parentRect.bottom) {
-            img.style.transformOrigin = 'bottom right';
-        } else {
-            img.style.transformOrigin = 'center right';
-        }
+        // 从未放大的预览列测量，避免连续点击时把过渡中的尺寸当成原尺寸。
+        const height = img.offsetHeight;
+        const width = img.offsetWidth;
+        if (!width || !height) return;
+        const available = Math.min(480, parentRect.height - 12);
+        const zoom = Math.max(1, Math.min(available / height, (rect.left + width - parentRect.left - 6) / width));
+        const extra = height * (zoom - 1);
+        const above = rect.top - parentRect.top - 6;
+        const below = parentRect.bottom - rect.bottom - 6;
+        const up = Math.max(0, Math.min(above, Math.max(extra / 2, extra - below)));
+        img.style.transformOrigin = 'right ' + (extra ? up / extra * 100 : 50) + '%';
+        img.style.setProperty('--preview-zoom', zoom);
     }
 
     previewImages.forEach(img => {

@@ -9,6 +9,27 @@ var readerModeIcons = { scroll: 'scrollPages', single: 'singlePage', double: 'do
 
 // 填充图标（app.js 的 icon() 可用）
 document.getElementById('backBtn').innerHTML = icon('arrowLeft');
+// 返回地址只由站内固定入口决定。外部传入的 image 只用于查找本册已有原图。
+var readerEntry = new URLSearchParams(location.search);
+if (!readerConfig.favorites && !readerConfig.cut) {
+  var readerSource = readerEntry.get('from');
+  var backTarget = {radio: '/radio', blindbox: '/', favorites: '/favorites'}[readerSource];
+  if (typeof backTarget === 'string') {
+    if (readerSource === 'blindbox') {
+      try {
+        var shelfPath = sessionStorage.getItem('jmv-blindbox-return');
+        if (shelfPath) {
+          var origin = JSON.parse(sessionStorage.getItem('jmv-blindbox-origin') || '{}');
+          var folder = origin.source === shelfPath && origin.openFromDir || shelfPath;
+          backTarget += '?' + new URLSearchParams({path: folder, blindbox: shelfPath});
+        }
+      } catch (error) {}
+    }
+    document.querySelectorAll('[data-reader-back]').forEach(function(link) {
+      link.href = backTarget;
+    });
+  }
+}
 document.getElementById('gotop').innerHTML = icon('arrowUp');
 document.getElementById('gobottom').innerHTML = icon('arrowDown');
 document.getElementById('tJump').innerHTML = icon('list');
@@ -131,9 +152,32 @@ function preserveReaderViewport(change) {
 
 var isScrubbingTrack = false;
 
+// 页码、收藏和进度记录都指向原图。翻页与进度条位置则遵循画板顺序，跳过空白。
+var readerOrderCache;
+function readerOrder() {
+  if (!readerOrderCache || readerOrderCache.revision !== pageSequenceRevision || readerOrderCache.total !== TOTAL) {
+    var originals = [], positions = [];
+    pageSequence.forEach(function(item) {
+      if (item.type !== 'page') return;
+      positions[item.pageIndex] = originals.length;
+      originals.push(item.pageIndex);
+    });
+    readerOrderCache = { originals: originals, positions: positions, revision: pageSequenceRevision, total: TOTAL };
+  }
+  return readerOrderCache;
+}
+function pageAtPosition(position) {
+  var order = readerOrder().originals;
+  return order[Math.max(0, position)] ?? TOTAL;
+}
+function adjacentPage(index, step) {
+  return pageAtPosition(readerOrder().positions[index] + step);
+}
+
 function updateProgress(idx) {
   var p = Math.max(0, Math.min(TOTAL - 1, idx));
-  if (fill && !isScrubbingTrack) fill.style.width = (TOTAL > 1 ? (p / (TOTAL - 1) * 100) : 100).toFixed(0) + '%';
+  var position = readerOrder().positions[p] || 0;
+  if (fill && !isScrubbingTrack) fill.style.width = (TOTAL > 1 ? (position / (TOTAL - 1) * 100) : 100).toFixed(0) + '%';
   if (curPage) curPage.textContent = '第 ' + (p + 1) + ' 页';
   if (topProg) topProg.textContent = String(p + 1).padStart(2, '0') + ' / ' + TOTAL;
   var bottomSelect = document.getElementById('pageselect');
@@ -144,7 +188,7 @@ function updateProgress(idx) {
 }
 
 function onScroll() {
-  if (!readerInitialized || isScrubbingTrack) return;
+  if (!readerInitialized || isScrubbingTrack || readerPageNavigation) return;
   if (readerMode === 'double') {
     updateDoubleGroupFromScroll();
     return;
@@ -177,7 +221,7 @@ if (track) {
 
   function applyScrubPreview(clientX) {
     var ratio = ratioFromClientX(clientX);
-    scrubTargetIdx = Math.round(ratio * Math.max(0, TOTAL - 1));
+    scrubTargetIdx = pageAtPosition(Math.round(ratio * Math.max(0, TOTAL - 1)));
     var pct = (ratio * 100).toFixed(1) + '%';
     if (fill) fill.style.width = pct;
     trackTip.style.setProperty('--scrub-pct', pct);
@@ -235,13 +279,13 @@ if (track) {
 document.getElementById('gotop').addEventListener('click', function() {
   if (!readerInitialized) return;
   this.blur();
-  if (isPagedMode()) gotoPage(0);
+  if (isPagedMode()) gotoPage(pageAtPosition(0));
   else window.scrollTo({ top: 0, behavior: (window.jmvPrefersReducedMotion && window.jmvPrefersReducedMotion()) ? 'auto' : 'smooth' });
 });
 document.getElementById('gobottom').addEventListener('click', function() {
   if (!readerInitialized) return;
   this.blur();
-  if (isPagedMode()) gotoPage(pages.length - 1);
+  if (isPagedMode()) gotoPage(pageAtPosition(pages.length - 1));
   else window.scrollTo({ top: document.documentElement.scrollHeight, behavior: (window.jmvPrefersReducedMotion && window.jmvPrefersReducedMotion()) ? 'auto' : 'smooth' });
 });
 

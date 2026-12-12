@@ -328,7 +328,10 @@ input, textarea { font-family: inherit; }
 .app.sidebar-collapsed .sidebar,
 .app.sidebar-precollapse .sidebar { padding: var(--sp-3) var(--sp-2); align-items: stretch; }
 .app.sidebar-collapsed .sidebar-brand,
-.app.sidebar-precollapse .sidebar-brand { justify-content: center; padding: var(--sp-2) 0 var(--sp-4); }
+.app.sidebar-precollapse .sidebar-brand {
+  /* 折叠开始时侧栏仍有展开宽度，图标始终在窄栏内居中。 */
+  max-width: 48px; justify-content: center; padding: var(--sp-2) 0 var(--sp-4);
+}
 .app.sidebar-collapsed .nav-item,
 .app.sidebar-precollapse .nav-item { white-space: nowrap; justify-content: center; padding: 9px 0; }
 .app.sidebar-collapsed .sidebar-theme-row,
@@ -371,20 +374,51 @@ input, textarea { font-family: inherit; }
 }
 .sidebar-resizer:hover::after, .app.sidebar-dragging .sidebar-resizer::after { background: var(--brand); }
 .sidebar-brand {
-  display: flex; align-items: center; gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-2) var(--sp-5);
+  display: flex; align-items: center; gap: 7px;
+  padding: var(--sp-2) 3px var(--sp-5);
   font-family: var(--font-brand);
 }
+.brand-toggle {
+  display: grid; place-items: center; flex: none;
+  width: 44px; height: 44px; border-radius: var(--r-md);
+}
+.brand-toggle:focus-visible, .brand-name:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .brand-mark {
   width: 34px; height: 34px; border-radius: 9px;
   display: grid; place-items: center;
-  background: var(--brand); color: #fff;
+  background: var(--brand); color: var(--text-on-brand);
   box-shadow: var(--shadow-brand);
   flex-shrink: 0;
 }
 .brand-mark svg { width: 20px; height: 20px; }
-.brand-name { font-size: 16px; white-space: nowrap; font-weight: 600; letter-spacing: -0.01em; }
-.brand-name small { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); letter-spacing: 0.02em; font-family: var(--font-sans); }
+.brand-toggle .brand-mark {
+  border-radius: var(--r-md);
+  /* 保持自选主题色的色相，浅色也能衬出白色字标。 */
+  background-image: linear-gradient(145deg,
+    oklch(from var(--brand) clamp(.5, calc(l + .07), .68) c h),
+    oklch(from var(--brand) clamp(.4, l, .60) c h) 52%,
+    oklch(from var(--brand) clamp(.32, calc(l - .09), .52) c h));
+  box-shadow: 0 3px 8px -2px var(--brand-ring),
+    inset 0 1px color-mix(in srgb, var(--text-on-brand) 25%, transparent);
+  transition: transform var(--dur-instant) var(--ease-out);
+}
+.brand-toggle .brand-mark svg { width: 32px; height: 32px; }
+.brand-monogram, .brand-panel {
+  transform-origin: center;
+  transition: opacity var(--dur-instant) ease, transform var(--dur-fast) var(--ease-out);
+}
+.brand-panel { opacity: 0; transform: scale(.82); }
+.brand-toggle:is(:hover, :focus-visible) .brand-monogram { opacity: 0; transform: scale(.82); }
+.brand-toggle:is(:hover, :focus-visible) .brand-panel { opacity: 1; transform: none; }
+.brand-arrow { transform-box: fill-box; transform-origin: center; }
+.brand-toggle[aria-expanded="false"] .brand-arrow { transform: scaleX(-1); }
+.brand-toggle:active .brand-mark { transform: scale(.94); }
+.brand-name {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 16px; font-weight: 600; letter-spacing: -0.01em;
+}
+.brand-name:hover { color: var(--brand); }
+.brand-name small { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 11px; font-weight: 400; color: var(--text-muted); letter-spacing: 0.02em; font-family: var(--font-sans); }
 
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); padding: var(--sp-3) var(--sp-2) var(--sp-1); }
@@ -407,7 +441,6 @@ input, textarea { font-family: inherit; }
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-4); border-top: 1px solid var(--border); }
 .sidebar-theme-row { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; }
 .sidebar-theme-label { font-size: 13px; color: var(--text-secondary); }
-.sidebar-collapse-btn { width: 100%; text-align: left; }
 
 /* 主区 */
 .main { display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
@@ -852,6 +885,8 @@ kbd { min-width: 28px; min-height: 26px; display: inline-grid; place-items: cent
 .onboarding-card {
   position: relative;
   width: min(680px, 100%); padding: clamp(22px, 4vw, 36px);
+  max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px);
+  overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--bg-elevated);
   box-shadow: var(--shadow-lg); transform: translateY(10px) scale(.98);
   transition: transform var(--dur-fast) var(--ease-in);
@@ -866,22 +901,52 @@ kbd { min-width: 28px; min-height: 26px; display: inline-grid; place-items: cent
 .onboarding-close:hover { background: var(--surface-hover); color: var(--text); }
 .onboarding-close svg { width: 18px; height: 18px; }
 .onboarding-kicker { color: var(--brand); font: 12px var(--font-sans); font-weight: 600; letter-spacing: .04em; }
-.onboarding-card h2 { margin-top: 7px; font-family: var(--font-brand); font-size: clamp(24px, 4vw, 34px); letter-spacing: -.035em; padding-right: 36px; }
+.onboarding-card h2 { margin-top: 7px; text-wrap: balance; font-family: var(--font-brand); font-size: clamp(24px, 4vw, 34px); letter-spacing: -.035em; padding-right: 36px; }
 .onboarding-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-3); margin: var(--sp-6) 0; }
 .onboarding-steps > div { padding: var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--bg-sunken); }
 .onboarding-steps span { color: var(--brand); font: 11px var(--font-mono); }
 .onboarding-steps b { display: block; margin-top: 16px; font-size: 14px; }
-.onboarding-steps p { margin-top: 6px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+.onboarding-steps p { margin-top: 6px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
 .onboarding-actions { display: flex; justify-content: flex-end; gap: var(--sp-3); }
 
 @media (max-width: 640px) {
   .onboarding-close { width: 44px; height: 44px; top: 10px; right: 10px; }
-  .onboarding-steps { grid-template-columns: 1fr; gap: var(--sp-2); }
+  .onboarding-card h2 { padding-right: 0; font-size: clamp(21px, 6vw, 26px); }
+  .onboarding-steps { grid-template-columns: 1fr; gap: var(--sp-2); margin-block: 16px; }
   .onboarding-steps > div { display: grid; grid-template-columns: 30px 1fr; column-gap: 8px; padding: 12px; }
   .onboarding-steps b { margin-top: 0; }
   .onboarding-steps p { grid-column: 2; }
   .onboarding-actions { flex-direction: column-reverse; }
   .onboarding-actions .btn { justify-content: center; min-height: 44px; }
+}
+
+/* 小屏把两个出口放在同一行，横屏时三条引导并排，按钮始终可见。 */
+@media (max-height: 600px) {
+  .onboarding-overlay { padding: 10px; }
+  .onboarding-card {
+    max-height: calc(100vh - 20px); max-height: calc(100dvh - 20px);
+    padding: 16px; display: flex; flex-direction: column;
+  }
+  .onboarding-steps {
+    gap: 8px; margin: 12px 0; overflow-y: auto; overscroll-behavior: contain;
+    min-height: 0; flex: 0 1 auto;
+  }
+  .onboarding-steps > div { padding: 10px; }
+  .onboarding-steps p { line-height: 1.5; margin-top: 4px; }
+  .onboarding-actions { flex: none; flex-direction: row; gap: 8px; }
+  .onboarding-actions .btn { min-height: 44px; justify-content: center; }
+}
+@media (max-height: 600px) and (max-width: 480px) {
+  .onboarding-actions .btn { flex: 1; padding-inline: 4px; }
+  .onboarding-steps > div { grid-template-columns: 18px 1fr; }
+}
+@media (max-height: 480px) and (min-width: 481px) {
+  .onboarding-kicker { display: none; }
+  .onboarding-card h2 { margin: 0; font-size: 21px; }
+  .onboarding-steps { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .onboarding-steps > div { display: block; }
+  .onboarding-steps b { display: inline; margin-left: 6px; }
+  .onboarding-steps p { font-size: 13px; line-height: 1.45; }
 }
 
 /* ============================================================
@@ -1070,6 +1135,7 @@ dialog.jmv-dialog-overlay.open::backdrop {
 @media (prefers-reduced-motion: reduce) {
   .app, .app:not(.sidebar-dragging):not(.sidebar-initializing),
   .sidebar > *:not(.sidebar-resizer), .sidebar-resizer::after,
+  .brand-toggle .brand-mark, .brand-monogram, .brand-panel,
   .btn, .input, .addr-pill, .nav-item, .nav-item svg, .crumbs a,
   .theme-toggle, .theme-toggle .knob, .mobile-bar a, #appBgMask,
   .appearance-overlay, .appearance-modal, .appearance-close, .appearance-swatch,

@@ -6,6 +6,23 @@
 
 /* ---------- 内联 SVG 图标（本地，不依赖 FontAwesome CDN） ---------- */
 const ICONS = {
+  sidebarMark: `<svg viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
+    <g class="brand-monogram">
+      <circle cx="7" cy="7.5" r="2.5"/>
+      <path d="M4.7 12h4.6v9.2c0 3.4-2.1 5.4-5.4 5.4H3v-4.1c1.1 0 1.7-.6 1.7-1.9z"/>
+      <path d="M11.5 10.8c0-.7.6-1.2 1.3-1.1 2.9.5 5.5 1.6 7.3 3.2 1.8-1.6 4.4-2.7 7.3-3.2.7-.1 1.3.4 1.3 1.1v11c0 .6-.3 1.1-.9 1.2l-3.6 1.2v-8.4l-4.1 2.1-4.1-2.1v8.4L12.4 23a1.2 1.2 0 0 1-.9-1.2z"/>
+      <path fill-opacity=".62" d="m17.4 18.6 2.7 1.3 2.7-1.3v5.2L20.1 25l-2.7-1.2z"/>
+    </g>
+    <g class="brand-panel" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="5.5" y="7" width="21" height="18" rx="3.5"/>
+      <path stroke="none" fill="currentColor" fill-opacity=".48" d="M9 8h3v16H9a2.5 2.5 0 0 1-2.5-2.5v-11A2.5 2.5 0 0 1 9 8Z"/>
+      <path d="M12 8v16"/>
+      <path class="brand-arrow" d="m21 12-4 4 4 4"/>
+    </g>
+  </svg>`,
+  shuffle: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h2c5 0 8 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3.4-1.7 5-4m4-4c1.6-2.3 3-4 5-4h2m-3-3 3 3-3 3"/></svg>',
+  dice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path stroke-width="2.7" d="M7.5 7.5h.01M16.5 7.5h.01M12 12h.01M7.5 16.5h.01M16.5 16.5h.01"/></svg>',
+  clapper: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="m3 10-1-5 17.8-3.3 1 5L3 10v9a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-9H3Zm3-5 4 3m3-4.5 4 3M9 15h6"/></svg>',
   favoriteImages: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>',
   folderBookmark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/><path d="M13 10h5v7l-2.5-1.7L13 17z"/></svg>',
   export: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><circle cx="8" cy="10" r="1.2"/><path d="m3 17 4-4 4 4 3-3 5 5M14 10l7-7m-5 0h5v5"/></svg>',
@@ -88,6 +105,7 @@ var JMV_PREF_DEFS = {
   backgroundOpacity: { key: 'jmv-bg-opacity', type: 'number', min: 0, max: 100, fallback: 0 },
   sidebarCollapsed: { key: 'jmv-sidebar-collapsed', type: 'bool', fallback: false },
   sidebarWidth: { key: 'jmv-sidebar-w', type: 'number', min: 180, max: 420, fallback: 244 },
+  restoreLastDirectory: { key: 'jmv-restore-directory', type: 'bool', fallback: true },
   browserView: { key: 'jmv-view', type: 'enum', values: ['list', 'grid', 'column'], fallback: 'list' },
   browserOperations: { key: 'jmv-browser-operations', type: 'bool', fallback: true },
   confirmRecycle: { key: 'jmv-confirm-recycle', type: 'bool', fallback: false },
@@ -547,7 +565,7 @@ window.openAppearance = openAppearance;
 function toast(msg, type, options) {
   var kind = type || 'default';
   var opts = (options && typeof options === 'object') ? options : {};
-  var host = document.getElementById('toastHost');
+  var host = opts.host || document.getElementById('toastHost');
   if (!host) {
     host = document.createElement('div');
     host.id = 'toastHost';
@@ -692,6 +710,7 @@ var JmvModal = (function () {
     if (opts.input) {
       inputEl = document.createElement('input');
       inputEl.type = 'text';
+      inputEl.name = 'dialog-input';
       inputEl.className = 'input';
       inputEl.value = opts.defaultValue || '';
       if (opts.placeholder) inputEl.placeholder = opts.placeholder;
@@ -871,15 +890,15 @@ function showJmvOnboarding(force) {
     <div class="onboarding-card" role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
       <button type="button" class="onboarding-close" data-action="start" title="关闭" aria-label="关闭">${icon('x')}</button>
       <div class="onboarding-kicker">快速上手</div>
-      <h2 id="onboardingTitle">新的阅读方式，先看这三件事</h2>
+      <h2 id="onboardingTitle">打开第一本漫画</h2>
       <div class="onboarding-steps">
-        <div><span>01</span><b>设置集中管理</b><p>在设置页提前选择外观、默认阅读模式、图片大小和自动连播。</p></div>
-        <div><span>02</span><b>三种阅读布局</b><p>单页模式点击两侧翻页；双页模式在电脑与手机上均按左右对开连续阅读，横图自动跨页。</p></div>
-        <div><span>03</span><b>快捷键随时可查</b><p>方向键翻页，长按原图收藏或旋转，按 M 切换模式，按 ? 查看全部快捷键。</p></div>
+        <div><span>01</span><b>挑一本</b><p>找到装有图片的文件夹，点「看本」。</p></div>
+        <div><span>02</span><b>换个读法</b><p>向下滑动阅读。展开右侧工具栏，在「阅读方式」里选单页或双页。</p></div>
+        <div><span>03</span><b>收藏喜欢的画面</b><p>长按图片，点「收藏图片」。回到文件浏览，从「收藏」里打开「收藏图片」。</p></div>
       </div>
       <div class="onboarding-actions">
-        <button type="button" class="btn btn-outline" data-action="start">开始使用</button>
-        <button type="button" class="btn btn-primary" data-action="settings">去设置</button>
+        <button type="button" class="btn btn-outline" data-action="settings">去设置</button>
+        <button type="button" class="btn btn-primary" data-action="start">开始使用</button>
       </div>
     </div>`;
   document.body.appendChild(overlay);
@@ -911,6 +930,15 @@ function showJmvOnboarding(force) {
   });
   overlay.addEventListener('keydown', function(event) {
     if (event.key === 'Escape') complete('');
+    if (event.key !== 'Tab') return;
+    var closeButton = overlay.querySelector('.onboarding-close');
+    if (event.shiftKey && document.activeElement === closeButton) {
+      event.preventDefault();
+      firstButton.focus();
+    } else if (!event.shiftKey && document.activeElement === firstButton) {
+      event.preventDefault();
+      closeButton.focus();
+    }
   });
 }
 window.showJmvOnboarding = showJmvOnboarding;

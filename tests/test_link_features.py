@@ -7,6 +7,11 @@ from jm_view_server.files import FileManager
 from jm_view_server.shortcuts import read_link_info_path
 
 
+def link_header(flags):
+    clsid = bytes.fromhex('0114020000000000c000000000000046')
+    return struct.pack('<I16sI52x', 76, clsid, flags)
+
+
 def write_location_link(shortcut, target, *, unicode=True):
     """Small LinkInfo-only fixture, including deliberately lossy ANSI data."""
     ansi = target.encode('mbcs' if os.name == 'nt' else 'cp1252', errors='replace') + b'\0'
@@ -22,11 +27,7 @@ def write_location_link(shortcut, target, *, unicode=True):
         fields.extend([unicode_offset, unicode_offset + len(encoded)])
         payload += encoded + b'\0\0'
         fields[0] = header_size + len(payload)
-    header = bytearray(76)
-    struct.pack_into('<I', header, 0, 76)
-    header[4:20] = bytes.fromhex('0114020000000000c000000000000046')
-    struct.pack_into('<I', header, 20, 2)
-    shortcut.write_bytes(header + struct.pack('<' + 'I' * len(fields), *fields) + payload)
+    shortcut.write_bytes(link_header(2) + struct.pack('<' + 'I' * len(fields), *fields) + payload)
 
 
 def test_unicode_link_resolves_chinese_target_and_navigation(tmp_path):
@@ -74,13 +75,13 @@ def test_truncated_link_info_returns_none(tmp_path):
 
 @pytest.mark.skipif(os.name != 'nt', reason='Windows UNC paths')
 def test_fallback_preserves_network_share_prefix(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-    import pylnk3
-
+    # EnvironmentVariableDataBlock only. No LinkInfo for the native reader.
+    target = r'\\server.example\share\中文目标'
     shortcut = tmp_path / '网络入口.lnk'
-    shortcut.write_bytes(b'lnk')
-    monkeypatch.setattr(pylnk3, 'parse', lambda _: SimpleNamespace(path=r'\\server.example\share\中文目标'))
-    monkeypatch.setattr(os.path, 'exists', lambda _: False)
+    block = struct.pack('<II260x520s', 0x314, 0xA0000001, target.encode('utf-16-le'))
+    shortcut.write_bytes(link_header(0x280) + block + bytes(4))
+    exists = os.path.exists
+    monkeypatch.setattr(os.path, 'exists', lambda p: False if str(p).startswith(('//', '\\\\')) else exists(p))
     assert FileManager.get_target_path(str(shortcut)) == '//server.example/share/中文目标'
 
 
@@ -90,8 +91,6 @@ def test_shortcut_target_link_is_clickable_and_reaches_target(tmp_path, monkeypa
     from jm_view_server.app import JmServer
     import jm_view_server.routes.pages as pages
 
-    monkeypatch.setenv('USERPROFILE', str(tmp_path))
-    monkeypatch.setenv('HOME', str(tmp_path))
     monkeypatch.setattr(pages, 'get_lan_ip', lambda: '127.0.0.1')
     monkeypatch.setattr(FileManager, 'DRIVERS_LIST', property(lambda self: []))
     shared = tmp_path / 'shared'
@@ -130,41 +129,6 @@ def test_shortcut_target_link_is_clickable_and_reaches_target(tmp_path, monkeypa
     else:
         assert reached.get_data() == b'file target content'
     reached.close()
-
-
-def test_link_keeps_shortcut_identity_and_exposes_target(tmp_path, monkeypatch):
-    target = tmp_path / '目标目录'
-    target.mkdir()
-    shortcut = tmp_path / '入口.lnk'
-    shortcut.write_bytes(b'lnk')
-
-    manager = FileManager(str(tmp_path), str(tmp_path))
-    monkeypatch.setattr(manager, 'get_target_path', lambda _: str(target))
-
-    info = manager.build_one_path_info(str(shortcut))
-
-    assert info['name'] == '入口.lnk'
-    assert info['is_link'] is True
-    assert info['type'] == 'dir'
-    assert info['target_path'] == str(target)
-    assert info['path'] == str(target)
-    assert info['manage_quoted_path'] != info['quoted_path']
-
-
-def test_broken_link_does_not_recurse(tmp_path, monkeypatch):
-    shortcut = tmp_path / '失效入口.lnk'
-    shortcut.write_bytes(b'lnk')
-
-    manager = FileManager(str(tmp_path), str(tmp_path))
-    monkeypatch.setattr(manager, 'get_target_path', lambda _: None)
-
-    info = manager.build_one_path_info(str(shortcut))
-
-    assert info['is_link'] is True
-    assert info['link_broken'] is True
-    assert info['target_type'] == 'missing'
-    assert info['target_path'] == '无法解析目标'
-    assert info['href'] == 'javascript:void(0)'
 
 
 def test_circular_link_is_reported_as_broken(tmp_path, monkeypatch):

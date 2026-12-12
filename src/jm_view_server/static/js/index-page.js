@@ -1,4 +1,14 @@
 var browserConfig = JSON.parse(document.getElementById('browserConfig').textContent);
+var RECENT_KEY = 'jmv-recent';
+var RECENT_MAX = 20;
+
+// 自动恢复标记只用一次，刷新或复制地址时仍是普通的目录链接。
+var browserUrl = new URL(location.href);
+if (browserUrl.searchParams.get('resume') === '1') {
+    browserUrl.searchParams.delete('resume');
+    history.replaceState(history.state, '', browserUrl);
+}
+
 // ========== 面包屑手输跳转逻辑 ==========
 var crumbsNavigating = false;
 var crumbsBlurTimer = null;
@@ -84,19 +94,28 @@ document.querySelectorAll('.more-ico').forEach(function(el) {
 });
 
 // 高亮当前所在驱动器
-(function highlightActiveDriver() {
-    var cur = (typeof getCurPath === 'function' ? getCurPath() : '').replace(/\\/g, '/').toLowerCase();
-    if (!cur) return;
+function highlightActiveDriver(path) {
+    var cur = String(path || '').replace(/\\/g, '/').toLowerCase();
     var best = null, bestLen = -1;
-    document.querySelectorAll('.driver-pill').forEach(function(pill) {
+    var drives = document.querySelectorAll('.driver-pill');
+    if (!drives.length) return;
+    drives.forEach(function(pill) {
+        pill.classList.remove('is-active');
+        pill.removeAttribute('aria-current');
         var loc = (pill.getAttribute('location') || '').replace(/\\/g, '/').toLowerCase();
         if (!loc) return;
         var norm = loc.replace(/\/+$/, '');
         var matches = cur === norm || cur === loc || cur.indexOf(norm + '/') === 0 || (norm === '' && cur.indexOf('/') === 0);
         if (matches && loc.length > bestLen) { best = pill; bestLen = loc.length; }
     });
-    if (best) best.classList.add('is-active');
-})();
+    var label = document.getElementById('locationLabel');
+    if (label) label.textContent = best && /^[a-z]:[\\/]*$/i.test(best.textContent) ? best.textContent : '位置';
+    if (best) {
+        best.classList.add('is-active');
+        best.setAttribute('aria-current', 'location');
+    }
+}
+highlightActiveDriver(getCurPath());
 
 // 文件类型由模板写入 data 属性，列表、网格和快捷方式徽标统一初始化。
 document.querySelectorAll('[data-browser-icon]').forEach(function(el) {
@@ -156,13 +175,14 @@ function applyView(mode) {
     var app = document.getElementById('app');
     var isGrid = (mode === 'grid');
     var isColumn = (mode === 'column');
-    if (isColumn && typeof selectMode !== 'undefined' && selectMode && typeof toggleSelectMode === 'function') {
+    if (selectMode && isColumn !== app.classList.contains('column-mode')) {
         toggleSelectMode();
     }
     app.classList.toggle('grid-mode', isGrid);
     app.classList.toggle('column-mode', isColumn);
+    var ready;
     if (window.JmvColumnView) {
-        if (isColumn) window.JmvColumnView.activate();
+        if (isColumn) ready = window.JmvColumnView.activate();
         else window.JmvColumnView.deactivate();
     }
     document.querySelectorAll('#seg button').forEach(function(x) {
@@ -171,6 +191,7 @@ function applyView(mode) {
         x.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
     activateViewThumbnails(mode);
+    return ready;
 }
 var columnOperationsToggle = document.getElementById('columnOperationsToggle');
 function renderColumnOperations(value) {
@@ -196,8 +217,7 @@ document.getElementById('seg').addEventListener('click', function(e) {
     applyView(b.dataset.v);
 });
 // 恢复上次视图（默认 list）
-var savedView = (function(){ try { return localStorage.getItem(VIEW_KEY); } catch(e){ return null; } })() || 'list';
-applyView(['list', 'grid', 'column'].indexOf(savedView) >= 0 ? savedView : 'list');
+var initialViewReady = !window.jmvRestoringDirectory && applyView(JmvPrefs.get('browserView'));
 renderColumnOperations(window.JmvPrefs ? window.JmvPrefs.get('browserOperations') : true);
 
 // 列边界拖动在相邻两列间分配宽度，表头与所有行共用 CSS 变量。
@@ -208,13 +228,14 @@ renderColumnOperations(window.JmvPrefs ? window.JmvPrefs.get('browserOperations'
     var COLS_KEY = 'jmv-cols';
     var VARS = { size: '--col-size', date: '--col-date', action: '--col-action', preview: '--col-preview' };
     var MINW = { name: 120, size: 70, date: 110, action: 92, preview: 60 };
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) MINW.action = 140;
     var LEFT = { size: 'name', date: 'size', action: 'date', preview: 'action' };
     var INDEX = { name: 0, size: 1, date: 2, action: 3, preview: 4 };
     // 恢复记忆
     var saved = {};
     try { saved = JSON.parse(localStorage.getItem(COLS_KEY)) || {}; } catch (e) {}
     Object.keys(VARS).forEach(function(c) {
-        if (saved[c]) listView.style.setProperty(VARS[c], saved[c] + 'px');
+        if (Number.isFinite(saved[c])) listView.style.setProperty(VARS[c], Math.max(MINW[c], saved[c]) + 'px');
     });
     function persist() {
         var out = {};
@@ -875,14 +896,18 @@ window.handleFileItemClick = handleFileItemClick;
 
 function toggleSelectMode() {
     selectMode = !selectMode;
-    document.querySelectorAll('.row-select').forEach(function(cb) {
-        cb.style.display = selectMode ? 'inline-block' : 'none';
-        if (!selectMode) {
-            cb.checked = false;
-            var item = cb.closest('.file-item');
-            if (item) item.classList.remove('is-selected');
-        }
-    });
+    if (window.JmvColumnView && window.JmvColumnView.isActive()) {
+        window.JmvColumnView.setBatchMode(selectMode);
+    } else {
+        document.querySelectorAll('.row-select').forEach(function(cb) {
+            cb.style.display = selectMode ? 'inline-block' : 'none';
+            if (!selectMode) {
+                cb.checked = false;
+                var item = cb.closest('.file-item');
+                if (item) item.classList.remove('is-selected');
+            }
+        });
+    }
     var bar = document.getElementById('batchBar');
     if (bar) {
         bar.classList.toggle('open', selectMode);
@@ -890,7 +915,6 @@ function toggleSelectMode() {
     }
     var btn = document.getElementById('selectModeBtn');
     if (btn) {
-        btn.classList.toggle('btn-primary', selectMode);
         btn.setAttribute('aria-pressed', String(selectMode));
     }
     updateBatchCount();
@@ -905,8 +929,7 @@ function isItemVisible(item) {
 }
 
 function toggleSelectAll() {
-    var isGrid = document.getElementById('app').classList.contains('grid-mode');
-    var selector = isGrid ? '.grid-view .file-item' : '.list-view .file-item';
+    var selector = batchItemSelector();
     var visiblePathSet = Object.create(null);
     var visibleCount = 0;
     var checkedVisibleCount = 0;
@@ -919,9 +942,9 @@ function toggleSelectAll() {
         if (cb.checked) checkedVisibleCount++;
     });
     var targetChecked = !(visibleCount > 0 && checkedVisibleCount === visibleCount);
-    document.querySelectorAll('.row-select').forEach(function(cb) {
+    batchCheckboxes(false).forEach(function(cb) {
         var encoded = cb.dataset.path;
-        var item = cb.closest('.file-item');
+        var item = cb.closest('.file-item, .column-choice');
         if (visiblePathSet[encoded]) {
             cb.checked = targetChecked;
             if (item) item.classList.toggle('is-selected', targetChecked);
@@ -945,13 +968,27 @@ function syncCheckboxPair(encodedPath, checked) {
 
 function selectedPaths() {
     var out = [];
-    document.querySelectorAll('.row-select:checked').forEach(function(cb) {
-        var item = cb.closest ? cb.closest('.file-item') : null;
+    batchCheckboxes(true).forEach(function(cb) {
+        var item = cb.closest ? cb.closest('.file-item, .column-choice') : null;
         if (item && ((item.style && item.style.display === 'none') || (item.classList && item.classList.contains('is-removing')))) return;
         var path = decodeURIComponent(cb.dataset.path);
         if (out.indexOf(path) === -1) out.push(path);
     });
     return out;
+}
+
+function batchItemSelector() {
+    var app = document.getElementById('app');
+    if (app.classList.contains('column-mode')) return '.finder-column.is-active .column-choice';
+    return app.classList.contains('grid-mode') ? '.grid-view .file-item' : '.list-view .file-item';
+}
+
+function batchCheckboxes(checkedOnly) {
+    var selector = checkedOnly ? '.row-select:checked' : '.row-select';
+    if (document.getElementById('app').classList.contains('column-mode')) {
+        selector = '.finder-column.is-active ' + selector;
+    }
+    return document.querySelectorAll(selector);
 }
 
 var lastBatchCount = -1;
@@ -973,10 +1010,8 @@ function updateBatchCount() {
     if (delBtn && !busy) delBtn.disabled = n === 0;
     var allBtn = document.getElementById('batchSelectAll');
     if (allBtn) {
-        var appEl = document.getElementById('app');
-        var isGrid = appEl && appEl.classList.contains('grid-mode');
         var totalVisible = 0;
-        document.querySelectorAll(isGrid ? '.grid-view .file-item' : '.list-view .file-item').forEach(function(item) {
+        document.querySelectorAll(batchItemSelector()).forEach(function(item) {
             if (item.style && item.style.display === 'none') return;
             if (item.classList && item.classList.contains('is-removing')) return;
             totalVisible++;
@@ -986,7 +1021,9 @@ function updateBatchCount() {
 }
 document.addEventListener('change', function(e) {
     if (e.target && e.target.classList.contains('row-select')) {
-        syncCheckboxPair(e.target.dataset.path, e.target.checked);
+        var choice = e.target.closest('.column-choice');
+        if (choice) choice.classList.toggle('is-selected', e.target.checked);
+        else syncCheckboxPair(e.target.dataset.path, e.target.checked);
         updateBatchCount();
     }
 });
@@ -1009,10 +1046,10 @@ function batchDownload() {
     var dirPaths = [];
     var skipped = 0;
     var seen = {};
-    document.querySelectorAll('.row-select:checked').forEach(function(cb) {
-        var item = cb.closest('.file-item');
+    batchCheckboxes(true).forEach(function(cb) {
+        var item = cb.closest('.file-item, .column-choice');
         if (!isItemVisible(item)) return;
-        var encoded = cb.dataset.path;
+        var encoded = cb.dataset.downloadPath || cb.dataset.path;
         if (!encoded || seen[encoded]) return;
         seen[encoded] = true;
         if (item && item.dataset.type === 'dir') {
@@ -1115,10 +1152,6 @@ window.batchDownload = batchDownload;
 })();
 
 /* ========== 最近浏览历史 ========== */
-// 用 localStorage['jmv-recent'] 存最近访问的目录：去重、最新在前、最多 20 条。
-var RECENT_KEY = 'jmv-recent';
-var RECENT_MAX = 20;
-
 function getRecent() {
     try {
         var v = JSON.parse(localStorage.getItem(RECENT_KEY));
@@ -1126,12 +1159,23 @@ function getRecent() {
     } catch (e) { return []; }
 }
 
+function recentPathKey(path) {
+    // 只用规范化的键去重，回到目录时仍用原始路径。保留 POSIX 路径大小写。
+    if (/^(?:[a-z]:[\\/]|\\\\)/i.test(path)) path = path.replace(/\\/g, '/').toLowerCase();
+    return path.replace(/\/+$/, '') || '/';
+}
+
 function pushRecent(path) {
-    if (!path) return;
-    var list = getRecent().filter(function (p) { return p !== path; });
-    list.unshift(path);
-    if (list.length > RECENT_MAX) list = list.slice(0, RECENT_MAX);
-    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+    if (!path || window.jmvRestoringDirectory) return;
+    var seen = new Set();
+    var list = [path].concat(getRecent()).filter(function (item) {
+        if (!item || typeof item !== 'string') return false;
+        var key = recentPathKey(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+    try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, RECENT_MAX))); } catch (e) {}
 }
 
 function renderRecent() {
@@ -1186,7 +1230,9 @@ function toggleRecent(event) {
     if (panel.classList.contains('open')) {
         closeRecentPanel(false);
     } else {
+        closeBrowserMore(false);
         renderRecent();
+        panel.scrollTop = 0;
         panel.classList.add('open');
         panel.setAttribute('aria-hidden', 'false');
         if (btn) btn.setAttribute('aria-expanded', 'true');
@@ -1194,17 +1240,107 @@ function toggleRecent(event) {
 }
 window.toggleRecent = toggleRecent;
 
-// 点击面板外部或按 Esc 关闭
-document.addEventListener('click', function (e) {
-    var wrap = document.querySelector('.recent-wrap');
-    if (wrap && !wrap.contains(e.target)) closeRecentPanel(false);
+// 目录栏一次只展开一个面板。触发对话框前先把焦点交还给可见的入口。
+var activeBrowserMenu = null;
+function closeBrowserMore(restoreFocus) {
+    if (!activeBrowserMenu) return;
+    var menu = activeBrowserMenu;
+    activeBrowserMenu = null;
+    menu.panel.hidden = true;
+    menu.button.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) menu.button.focus({ preventScroll: true });
+}
+
+document.querySelectorAll('.browser-more').forEach(function (root) {
+    var button = root.querySelector('.toolbar-menu-btn');
+    var panel = document.getElementById(button.getAttribute('aria-controls'));
+    function openMenu() {
+        closeRecentPanel(false);
+        closeBrowserMore(false);
+        activeBrowserMenu = { root: root, button: button, panel: panel };
+        panel.hidden = false;
+        panel.scrollTop = 0;
+        button.setAttribute('aria-expanded', 'true');
+    }
+    button.addEventListener('click', function () {
+        if (panel.hidden) openMenu();
+        else closeBrowserMore(false);
+    });
+    panel.addEventListener('click', function (event) {
+        if (event.target.closest('button, a')) closeBrowserMore(true);
+    }, true);
+    root.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        event.preventDefault();
+        if (panel.hidden) openMenu();
+        var entries = Array.from(panel.querySelectorAll('button, a'));
+        var index = entries.indexOf(document.activeElement);
+        if (event.key === 'ArrowDown') index = (index + 1) % entries.length;
+        else index = index <= 0 ? entries.length - 1 : index - 1;
+        entries[index].focus();
+    });
 });
-document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape') closeRecentPanel(true);
+function dismissDirectoryPanels(event) {
+    if (!event.target.closest('.recent-wrap')) closeRecentPanel(false);
+    if (activeBrowserMenu && !activeBrowserMenu.root.contains(event.target)) closeBrowserMore(false);
+}
+document.addEventListener('click', dismissDirectoryPanels);
+document.addEventListener('focusin', dismissDirectoryPanels);
+document.addEventListener('keydown', function (event) {
+    if (event.key !== 'Escape') return;
+    closeRecentPanel(true);
+    closeBrowserMore(true);
 });
 
 // 页面加载即记录当前目录
-pushRecent(getCurPath());
+// 最近目录决定回到哪里。位置只在同一个共享目录、文件夹和视图中复用。
+(function rememberBrowserPosition() {
+    if (window.jmvRestoringDirectory) return;
+    var positionKey = 'jmv-recent-position';
+    var app = document.getElementById('app');
+    function view() {
+        return app.classList.contains('column-mode') ? 'column' : app.classList.contains('grid-mode') ? 'grid' : 'list';
+    }
+    function scrollHost() {
+        return document.querySelector(view() === 'column' ? '.finder-column.is-active .finder-column-list' : '.main > .content');
+    }
+    function save() {
+        var host = scrollHost();
+        var path = getCurPath();
+        if (!host || getRecent()[0] !== path || !JmvPrefs.get('restoreLastDirectory')) return;
+        var position = {root: browserConfig.defaultPath, path: recentPathKey(path), view: view(), top: host.scrollTop};
+        try { localStorage.setItem(positionKey, JSON.stringify(position)); } catch (error) { /* 本地存储不可用 */ }
+    }
+    pushRecent(getCurPath());
+    window.addEventListener('pagehide', save);
+    window.addEventListener('pageshow', function(event) {
+        if (event.persisted) pushRecent(getCurPath());
+    });
+    document.addEventListener('visibilitychange', function() {
+        if (document.hidden) save();
+        else pushRecent(getCurPath());
+    });
+
+    if (!JmvPrefs.get('restoreLastDirectory') || browserUrl.searchParams.has('home')) return;
+    var saved;
+    try { saved = JSON.parse(localStorage.getItem(positionKey)); } catch (error) { return; }
+    if (!saved || saved.root !== browserConfig.defaultPath || !Number.isFinite(saved.top) || saved.top <= 0 ||
+        saved.path !== recentPathKey(getCurPath()) || saved.view !== view()) return;
+
+    // 列表先完成排序，分栏要等当前列加载。用户已开始操作时不再抢回滚动位置。
+    var pending = new AbortController();
+    ['pointerdown', 'keydown', 'wheel', 'touchstart'].forEach(function(type) {
+        window.addEventListener(type, function() { pending.abort(); }, {passive: true, signal: pending.signal});
+    });
+    document.addEventListener('DOMContentLoaded', function() {
+        Promise.resolve(initialViewReady).then(function() {
+            if (pending.signal.aborted) return;
+            pending.abort();
+            var host = scrollHost();
+            if (host && saved.view === view() && saved.path === recentPathKey(getCurPath())) host.scrollTop = saved.top;
+        });
+    }, {once: true, signal: pending.signal});
+})();
 
 // 看本入口也记录一次当前目录（可选项，进入过的目录都能回访）
 (function () {

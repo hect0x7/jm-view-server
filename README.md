@@ -19,13 +19,13 @@
 
 > 该项目会在你的电脑上启动一个**本地文件服务器**。你可以直接在浏览器（手机或电脑）中打开它，它会把本地文件夹里的图片转换成类似“禁漫天堂”的章节观看页面。
 >
-> 
-> **核心优势**：
-> - 原生支持**连续下拉、单页翻页、无缝双页**三种阅读模式，无需额外安装阅读插件。
-> - 仍可配合各种浏览器插件和用户脚本，继续扩展个性化阅读能力。
-> - 一键开启局域网共享，电脑下载，躺在床上用手机看。
+> **核心优势**
 >
-> [**在线体验地址**](https://hect0x7.github.io/works/jm-view-server/)
+> - 原生支持**连续下拉、单页翻页、无缝双页**三种阅读模式，无需额外安装阅读插件。
+> - 仍可配合浏览器插件和用户脚本，按自己的习惯调整阅读体验。
+> - 漫画存在电脑上，手机连上同一个 Wi-Fi，躺在床上也能看。
+>
+> [**在线体验**](https://hect0x7.github.io/works/jm-view-server/) · [**小白快速上手指南**](#-小白快速上手指南)
 
 ![架构与流程图](https://raw.githubusercontent.com/hect0x7/hect0x7/master/images/jmcomic-intro-main.png)
 
@@ -35,52 +35,92 @@
 
 ### 1. 文件夹管理
 
-| 视图 | 功能特色 | 使用场景 |
+点文件夹旁的 **「看本」**，就能开始阅读。用同一个浏览器再打开文件浏览，会回到上次的位置。
+
+| 浏览方式 | 界面特点 | 适用场景 |
 | :--- | :--- | :--- |
-| **列表** | 紧凑展示文件信息，支持排序、书签、多选及文件管理操作。 | 按文件名快速扫描和批量整理 |
-| **网格** | 以文件夹首图作为预览封面，支持多选及文件管理操作。 | 依靠封面快速识别漫画 |
-| **分栏** | 模仿 macOS Finder 分栏识图，桌面端最多同时展示四层目录并自动向左推进，刷新后恢复目录链；支持键盘导航、快捷方式和紧凑 `⋯` 操作菜单，窄屏自动切换为单列导航。 | 连续浏览多层目录 |
+| **列表** | 按名称浏览 | 找书、批量整理 |
+| **网格** | 展示漫画封面 | 看封面选书 |
+| **分栏** | 逐层展开目录 | 按系列找书 |
 
-| 电脑端：列表视图 | 电脑端：网格视图 | 电脑端：Finder 分栏视图 | 手机端：文件夹列表 |
-| :---: | :---: | :---: | :---: |
-| ![](images/pc-index-list-mode.png) | ![](images/pc-index-grid-mode.png) | ![](images/pc-index-column-mode.png) | ![](images/mobile-index-list-mode.png) |
+| 电脑列表 | 电脑网格 |
+| :---: | :---: |
+| ![按列表浏览文件夹](images/pc-index-list-mode.png) | ![按封面找书](images/pc-index-grid-mode.png) |
 
-### 2. 看本与阅读体验（模仿JM章节阅读页面）
+| 电脑分栏 | 手机列表 |
+| :---: | :---: |
+| <img src="images/pc-index-column-mode.png" width="570" alt="并排浏览多层目录"> | <img src="images/mobile-index-list-mode.png" width="170" alt="手机文件列表"> |
 
-| 功能 / 模式 | 功能特色 | 使用场景 |
+<details>
+<summary>没想好看哪本？点「抽盲盒」随机试读</summary>
+
+| 从当前目录和子目录随机挑书，选页开读 |
+| :---: |
+| ![在文件浏览页打开盲盒，选择一张试读图](images/pc-blindbox.webp) |
+
+</details>
+
+### 2. 多种姿势看本
+
+展开右侧工具栏，点 **「阅读方式」** 切换读法、调整画面大小。双页还可以选择从左往右或从右往左读。
+
+| 阅读方式 | 怎么读 | 适合看什么 |
 | :--- | :--- | :--- |
-| **下拉阅读** | 分段懒加载图片并自然滚动，支持进度记忆、跳页和护眼模式。 | 条漫、快速浏览和长章节 |
-| **单页翻页** | 支持点击画面左右区或键盘翻页、窗口适应、自定义图片尺寸、进度记忆和跳页。 | 传统漫画和键盘操作 |
-| **无缝双页** | 纵图成对、横图跨页，保留封面留白，支持进度记忆和护眼模式。从工具栏的「阅读方式」切换排版方向，长按原图可在该页前插入空白页。 | 桌面与手机对开阅读 |
-| **缩略图画板** | 支持电脑拖拽与手机触屏把手调序、一键整本倒序、插入/删除空白页以调整双页对齐、双页对开预览与顺序记忆开关；手机窄屏按完整对开分组展示。 | 漫画对齐校对、章节审阅与跳页 |
-| **图片收藏** | 电脑与手机阅读时长按图片打开操作面板，可明确选择收藏、取消收藏与旋转；收藏记录由服务器保存，多个设备共享，支持集中阅读和查看来源。 | 保存喜欢的画面 |
+| **连续下拉** | 一直往下滚动 | 条漫、长章节 |
+| **单页翻页** | 一次看一页 | 传统漫画 |
+| **无缝双页** | 左右两页摊开看 | 跨页大图 |
 
-| 电脑端：无缝双页模式 | 电脑端：下拉模式 | 手机端：看本模式 |
+| 电脑端 · 下拉阅读 | 电脑端 · 单页翻页 | 电脑端 · 无缝双页 |
 | :---: | :---: | :---: |
-| ![](images/pc-jm-view-double-mode.webp) | ![](images/pc-jm-view.png) | ![](images/mobile-jm-view.jpg) |
+| ![连续向下阅读](images/pc-jm-view.png) | ![单页适应窗口](images/pc-jm-view-single-mode.webp) | ![双页拼接](images/pc-jm-view-double-mode.webp) |
 
-| 电脑端：缩略图画板总览 | 电脑端：缩略图双页对开预览 |
+**常用阅读工具**
+
+- **跳页**　记得页码就用「跳转页码」，只记得画面就打开「缩略图总览」。
+- **调序**　在「缩略图总览」里拖动页面，或点「⋯」选「整本倒序」。
+- **长按图片**　收藏或旋转当前图片。双页模式下还能在这页前插入空白页。
+- **阅读设置**　开启全屏或护眼模式，也能隐藏进度条、自动连播下一本。
+- **电脑快捷键**　按 `G` 跳页，按 `M` 切换读法，按 `?` 查看更多。
+
+| 手机阅读 | 缩略图总览 | 双页预览 |
+| :---: | :---: | :---: |
+| <img src="images/mobile-jm-view.jpg" width="138" alt="在手机浏览器看漫画"> | <img src="images/pc-jm-view-preview-panel.png" width="340" alt="用缩略图跳页和调序"> | <img src="images/pc-jm-view-double-preview.png" width="340" alt="查看双页分组"> |
+
+<details>
+<summary>双页没对上？试试「智能校对」</summary>
+
+在「缩略图总览」里点一次 **「智能校对」**。校对可以撤销，不会修改原图。
+
+| 校对前 · 第 2、3 页并排，鲸鱼被拆开 | 校对后 · 第 3、4 页并排，鲸鱼拼完整了 |
 | :---: | :---: |
-| ![](images/pc-jm-view-preview-panel.png) | ![](images/pc-jm-view-double-preview.png) |
+| ![鲸鱼的两半分在两组](images/pc-proof-before.webp) | ![第 3 页前补了一张空白页，鲸鱼连起来了](images/pc-proof-after.webp) |
 
-### 3. 其他功能
+</details>
 
-| 功能 | 特色 | 使用场景 |
-| :--- | :--- | :--- |
-| **访问保护** | 支持登录密码、指定设备 IP 白名单和 HTTPS 自签名证书。 | 限制局域网内的访问范围 |
-| **文件上传** | 支持网页多选、批量拖拽上传，并明确显示文件的目标目录和保存路径。 | 从手机或其他设备向电脑传文件 |
-| **消息中心** | 支持消息记录、复制、昵称记忆以及桌面和网页内通知。 | 同一局域网内的设备互发文字 |
-| **收藏导出** | 从文件浏览页或收藏页导出全部收藏原图，支持复制、复制并清空收藏、移动原图并清空收藏；同名自动改名，失败记录保留。 | 整理原图和转存收藏 |
-| **回收站删除** | 单项和批量删除均移入服务器电脑的系统回收站，默认不弹窗；可在“设置 → 文件浏览”开启“移入回收站前确认”。处理期间显示等待状态，完成后更新成功项，失败项保留。 | 可恢复地整理文件与文件夹 |
-| **跨设备记忆** | 服务器同步与新浏览器参与默认开启，可分别关闭；服务器电脑在本机设置页统一选择范围；默认共享收藏目录、阅读进度和记住的排序与插页，阅读方式与双页比例默认不共享。 | 电脑与手机接续阅读 |
+### 3. 实用功能
 
-| 登录密码验证 | 局域网消息界面 |
+| 功能 | 能做什么 |
+| :--- | :--- |
+| **跨设备续读** | 电脑读到哪，手机接着看。 |
+| **图片收藏** | 收藏和导出喜欢的画面。 |
+| **文件上传** | 从手机传文件到电脑。 |
+| **局域网消息** | 电脑和手机互发文字。 |
+| **文件回收** | 从回收站找回误删文件。 |
+| **访问保护** | 默认免密，可设登录密码。 |
+
+| 登录密码验证 | 局域网消息 |
 | :---: | :---: |
-| ![](images/pc-login.png) | ![](images/pc-message.png) |
+| ![输入访问密码](images/pc-login.png) | ![局域网内互发文字](images/pc-message.png) |
 
-| 电脑端：同步范围配置 | 手机端：参与同步 |
+| 电脑同步 | 手机同步 |
 | :---: | :---: |
-| ![电脑端跨设备同步设置](images/sync-desktop.png) | ![手机端跨设备同步设置](images/sync-mobile.png) |
+| <img src="images/sync-desktop.png" width="480" alt="在服务器电脑上选择同步内容"> | <img src="images/sync-mobile.png" width="200" alt="手机上的同步开关"> |
+
+打开 **「收藏 → 收藏图片」**。用 **「随机浏览」** 上下换收藏、左右翻原书。用 **「导演剪辑版」** 把几本漫画的片段编成一本，直接读或导出 CBZ。
+
+| 收藏图片 | 随机浏览 | 导演剪辑版 |
+| :---: | :---: | :---: |
+| <img src="images/pc-favorites.webp" width="300" alt="从收藏图片页进入随机浏览或导演剪辑版"> | <img src="images/pc-radio.webp" width="300" alt="随机浏览收藏图片，左右翻看原书"> | <img src="images/pc-cuts.webp" width="300" alt="把不同书里的片段编成选集"> |
 
 ---
 
@@ -119,47 +159,35 @@
 
 你只需要在电脑的浏览器里打开第一个地址，或者在连着同一个 WiFi 的手机浏览器里打开第二个地址，就可以开始看漫画了！
 
-> **提示**：如果在终端没看清局域网地址也没关系，当你用电脑打开本机地址后，**网页的主页顶部也会直接显示并智能识别当前的局域网地址
-**，你可以一键复制发给手机直接访问。
+> **提示**：如果在终端没看清局域网地址也没关系，当你用电脑打开本机地址后，**网页的主页顶部也会直接显示并智能识别当前的局域网地址**，你可以一键复制发给手机直接访问。
 
 ---
 
 ## ⚙️ 进阶使用（针对有经验的用户）
 
-安装后系统会注册 `jms` 命令，无需写代码即可通过丰富的参数进行个性化启动：
+安装后可以用 `jms -h` 查看完整帮助，用 `jms -v` 查看版本。下面的命令从当前目录下的 `comics` 文件夹开始浏览，请换成自己的目录和访问密码。
 
 ```shell
-# 共享指定目录 ~/comics，并使用 8080 端口（高位端口无需管理员权限）
-jms ~/comics -p 8080
-
-# 设置登录密码为 123，并启用 HTTPS
-jms ~/comics -P 123 -s
-
-# 仅允许指定 IP 的设备访问
-jms ~/comics --ip-whitelist 192.168.1.10,192.168.1.11
-
-# 加载 jmcomic 配置开启在线下载
-jms ~/comics -o op.yml
+jms ./comics -p 8080 -P '换成自己的访问密码'
 ```
 
-**全部参数说明（可通过 `jms -h` 查看）：**
+想用 HTTPS，在启动命令末尾加 `-s`。请使用终端里以 `https://` 开头的地址，文件浏览页顶部复制的地址使用 HTTP。
+
+要自定义下载目录等选项，准备好 [jmcomic 配置文件](https://github.com/hect0x7/JMComic-Crawler-Python)，在启动命令末尾加 `-o op.yml`。
+
 | 参数 | 说明 | 默认值 |
 | --- | --- | --- |
-| `path` | 要共享的根目录（位置参数） | 当前目录 |
-| `-P, --password` | 登录密码，空表示免密 | 空 |
-| `-H, --host` | 监听地址 | `0.0.0.0` |
-| `-p, --port` | 监听端口 | `80` |
-| `-s, --ssl` | 启用 HTTPS（adhoc 自签名） | 关闭 |
-| `-o, --option` | [jmcomic](https://github.com/hect0x7/JMComic-Crawler-Python) 配置文件路径，开启在线下载 | 无 |
-| `--ip-whitelist` | IP 白名单，逗号分隔 | 不限制 |
-| `--current-path` | 初始当前路径 | 同 `path` |
-| `-e, --env` | 设置环境变量 `KEY=VALUE`，可重复 | 无 |
-| `--reload` | 后端代码修改后自动重载 | 开启 |
-| `--no-reload` | 关闭后端自动重载 | — |
-| `--debug` | 开启开发调试，独立于自动重载 | 关闭 |
-| `--no-debug` | 显式关闭开发调试，不影响自动重载 | 关闭 |
-
-> 注：如果你在 Linux/macOS 上启动报错没有权限，是因为绑定默认的 80 端口需要管理员权限。建议加上 `-p 8080` 参数改用其他端口。
+| `path` | 共享目录，也是「回到共享目录」的目标。登录后还可以访问其他目录。 | 当前目录 |
+| `--current-path` | 初始当前目录，供未指定目录的上传等操作使用。首页仍从 `path` 开始。 | 同 `path` |
+| `-P, --password` | 访问密码 | 空，免密访问 |
+| `-H, --host` | 监听地址 | 所有 IPv4 接口 |
+| `-p, --port` | 监听端口 | 电脑 `80`，Android `8080` |
+| `-s, --ssl` | 启用 HTTPS，使用临时自签名证书 | 关闭 |
+| `--ip-whitelist` | 只允许指定的 IP 访问，多个地址用英文逗号分隔 | 不限制 |
+| `-o, --option` | 指定 jmcomic 下载配置文件 | 使用 jmcomic 默认配置 |
+| `-e, --env` | 传入 `KEY=VALUE`，可重复使用 | 无 |
+| `--reload` / `--no-reload` | 后端代码修改后是否自动重载 | 开启 |
+| `--debug` / `--no-debug` | 开发调试，独立于自动重载 | 关闭 |
 
 ---
 
@@ -170,38 +198,118 @@ jms ~/comics -o op.yml
 ### 1. HTTP / HTTPS 原生调用
 
 ```python
-from jm_view_server import *
+from getpass import getpass
+from jm_view_server import JmServer
 
-# 启动 HTTP 服务
-server = JmServer('D:/', 'password')
-server.run(host='0.0.0.0', port=80)
+port = 8080
+password = getpass("设置访问密码 ")
+server = JmServer(".", password, port=port)
+server.run(host="0.0.0.0", port=port)
 
-# 启动 HTTPS 服务 (需要安装 cryptography)
-server.run(host='0.0.0.0', port=443, ssl_context='adhoc')
+# 如需 HTTPS，改用下面的写法。
+# server.run(host="0.0.0.0",
+#            port=port,
+#            ssl_context="adhoc")
 ```
 
 ### 2. 作为 jmcomic 的插件集成
 
 你可以在 `jmcomic` 的 `op.yml` 配置文件中配置它：
 
-```yml
+```yaml
 plugins:
   after_init:
     - plugin: jm_server
       kwargs:
-        password: ''
+        password: "换成自己的访问密码"
+        port: 8080
+        run:
+          port: 8080
 ```
 
 对应的启动脚本注意事项：
 
 ```python
-from jmcomic import *
+from jmcomic import create_option
 
-op = create_option('op.yml')
-op.download_album(123)
-
-# 注意：虽然爬虫主线程执行完毕，但 Web 服务器线程仍在运行中。
-# 需要用户手动按 Ctrl+C 退出。
-# Python 3.12+ 特别注意：必须插入下面这行代码，Web 服务器才能继续处理请求！
+op = create_option("op.yml")
+# 在这里执行你原有的下载任务。
+# Python 3.12+ 需要等待插件结束。
+# 按 Ctrl+C 停止服务。
 op.wait_all_plugins_finish()
 ```
+
+### 3. 自定义路由，给页面添加自己的模块
+
+`server.app` 就是 Flask 应用。把下面的代码放在第 1 节的 `server.run(...)` 之前，登录后访问 `/api/stats`，就能看到收藏图片的总数。
+
+```python
+from flask import abort, jsonify
+
+@server.app.route("/api/stats")
+def stats():
+    if not server.verify():
+        abort(401)
+    favorites = server.favorite_manager
+    images = favorites.list_images()
+    return jsonify(count=len(images))
+```
+
+`server.verify()` 让这个路由沿用服务的登录验证和 IP 白名单。
+
+<details>
+<summary>在电脑侧栏和手机底栏添加「收藏统计」</summary>
+
+把下面的代码接在 `stats()` 函数之后、`server.run(...)` 之前。打开「文件浏览」，点「收藏统计」就能在当前页看到结果。
+
+```python
+from flask import request
+
+nav = """<script>
+async function showStats(event) {
+  event.preventDefault();
+  const url = event.currentTarget.href;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error();
+    const {count} = await res.json();
+    toast(`已收藏 ${count} 张图片`);
+  } catch {
+    toast("无法读取收藏统计", "error");
+  }
+}
+
+function addStats(bar) {
+  const a = document.createElement("a");
+  a.href = "/api/stats";
+  a.title = "收藏统计";
+  if (bar.matches(".nav")) {
+    a.className = "nav-item";
+  }
+  a.innerHTML = icon("star") +
+    "<span>收藏统计</span>";
+  a.onclick = showStats;
+  bar.append(a);
+}
+
+document.addEventListener(
+  "DOMContentLoaded", () => {
+    document.querySelectorAll(
+      ".sidebar .nav, .mobile-bar"
+    ).forEach(addStats);
+  }
+);
+</script>"""
+
+@server.app.after_request
+def add_stats_nav(res):
+    if (request.endpoint == "index"
+            and res.status_code == 200):
+        html = res.get_data(as_text=True)
+        res.set_data(html.replace(
+            "</body>", nav + "</body>"
+        ))
+    return res
+```
+
+</details>

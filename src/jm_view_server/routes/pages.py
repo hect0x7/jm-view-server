@@ -10,12 +10,22 @@ from ..driver import get_lan_ip
 
 
 class PageRoutesMixin:
+    def explore(self):
+        if not self.verify():
+            return redirect('/login')
+        # 兼容旧书签，目录始终作为文件浏览页的查询参数。
+        path = request.args.get('path')
+        return redirect('/?path=' + quote(path) if path else '/')
+
     def jm_view(self):
         """
         以禁漫章节的模式观看指定文件夹下的图片
         """
         if not self.verify():
             return redirect('/login')
+
+        if 'cut' in request.args:
+            return self._cut_reader(request.args['cut'])
 
         if request.args.get('favorites') == '1':
             try:
@@ -132,7 +142,7 @@ class PageRoutesMixin:
             response.headers['ETag'] = etag
             return response
         else:
-            if system_source:
+            if system_source or request.args.get('strict') == '1':
                 return abort(404)
             # 降级：未安装 Pillow 或缩放失败时回退到原图发送
             return send_from_directory(os.path.dirname(path), os.path.basename(path))
@@ -179,6 +189,10 @@ class PageRoutesMixin:
         path = request.args.get('path', self.file_manager.default_path)
         path = os.path.abspath(path)
         path = common.fix_filepath(path)
+
+        # 自动恢复的目录可能已移动、被删除或变成普通文件。显式路径仍保留原有错误提示。
+        if request.args.get('resume') == '1' and not os.path.isdir(path):
+            return redirect('/?home=1')
 
         # 路径不存在（含手动输入越权/不存在目录）时，渲染友好错误页而非浏览器默认 404/持续 loading。
         #      注意：本项目设计上允许自由浏览文件系统（驱动器/盘符），故不在此加“越权”硬拦截，

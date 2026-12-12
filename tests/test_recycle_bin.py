@@ -9,8 +9,6 @@ from jm_view_server.app import JmServer
 
 @pytest.fixture
 def recycling(tmp_path, monkeypatch):
-    monkeypatch.setenv('USERPROFILE', str(tmp_path))
-    monkeypatch.setenv('HOME', str(tmp_path))
     shared = tmp_path / 'shared'
     shared.mkdir()
     trash = tmp_path / 'trash'

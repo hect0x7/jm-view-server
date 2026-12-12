@@ -1,7 +1,5 @@
 [data-favorite-icon] { display:inline-flex; flex-shrink:0; align-items:center; justify-content:center; }
 [data-favorite-icon] svg { width:18px; height:18px; }
-.favorites-toolbar-actions { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
-.favorites-toolbar-actions .btn { width:44px; height:44px; min-width:44px; padding:0; }
 .favorites-feature-icon { width:48px; height:48px; border-radius:14px; background:var(--brand-soft); color:var(--brand); }
 .favorites-feature-icon svg { width:24px; height:24px; }
 .favorites-export-dialog {

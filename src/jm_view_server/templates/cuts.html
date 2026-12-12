@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>导演剪辑版 · 看本</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('jmv-theme');
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+      if ('serviceWorker' in navigator) window.addEventListener('load', function () {
+        navigator.serviceWorker.register('/sw.js', {scope:'/'}).catch(function () {});
+      });
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/app.css?t={{ randomArg }}">
+  <link rel="stylesheet" href="/static/css/cuts-picker.css?t={{ randomArg }}">
+  <link rel="stylesheet" href="/static/css/cuts.css?t={{ randomArg }}">
+  <script defer src="/static/js/app.js?t={{ randomArg }}"></script>
+  <script defer src="/static/js/app-shell.js?t={{ randomArg }}"></script>
+  <script defer src="/static/js/cuts-picker.js?t={{ randomArg }}"></script>
+  <script defer src="/static/js/cuts.js?t={{ randomArg }}"></script>
+</head>
+<body class="cuts">
+<div class="app">
+  <aside class="sidebar"></aside>
+  <main class="main">
+    <header class="topbar">
+      <a class="btn btn-ghost" href="/favorites" aria-label="返回收藏图片"><span data-cut-icon="chevronRight" class="cuts-back"></span>收藏图片</a>
+      <h1>导演剪辑版</h1>
+      <button class="btn btn-outline spacer" id="newCut" type="button" hidden><span data-cut-icon="plus"></span>新建选集</button>
+      <button class="btn btn-ghost spacer" id="cancelNewCut" type="button" hidden>取消新建</button>
+    </header>
+    <div class="content cuts-scroll">
+      <div class="cuts-frame">
+        <div id="cutError" class="cuts-warning" role="alert" hidden>
+          <span></span><button class="btn btn-outline" type="button" id="retryCuts">重新读取</button>
+        </div>
+        <p id="cutLoading" class="cuts-loading" role="status">正在读取选集…</p>
+        <div id="cutsWorkspace" class="cuts-workspace" hidden>
+          <aside class="cuts-shelf">
+            <h2>我的选集 <span class="badge" id="cutCount"></span></h2>
+            <div id="cutList" class="cuts-list"></div>
+            <p>访问这台服务器的设备共享选集。<br>移动原图后，对应页会失效。</p>
+          </aside>
+          <label class="cuts-select">我的选集<select id="cutSelect" class="input"></select></label>
+          <section class="cuts-editor" aria-label="剪辑选集">
+            <header class="card cuts-guide" id="cutGuide" hidden>
+              <div>
+                <h2 tabindex="-1">把喜欢的几页拼成一本</h2>
+                <p>可跨书选页，直接阅读或导出 CBZ。</p>
+              </div>
+              <div class="cuts-example" role="img" aria-label="示例，第一本选第 3 至 5 页，第二本选第 8 页，合起来是 4 页的选集">
+                <span><b>第一本</b>第 3–5 页</span>
+                <i data-cut-icon="plus"></i>
+                <span><b>第二本</b>第 8 页</span>
+                <i data-cut-icon="arrowUp"></i>
+                <span><b>选集</b>共 4 页</span>
+              </div>
+            </header>
+            <header class="card cuts-hero" id="cutHero" hidden>
+              <button id="cutCover" type="button" aria-label="更换封面" title="更换封面">
+                <span id="cutArt"></span><span class="cuts-cover-hint">更换封面</span>
+              </button>
+              <div class="cuts-meta">
+                <h2 id="cutTitle"></h2>
+                <p id="cutStats"></p>
+              </div>
+              <div class="cuts-options">
+                <button class="btn btn-icon btn-ghost" id="renameCut" type="button" title="重命名选集" aria-label="重命名选集"><span data-cut-icon="pencil"></span></button>
+                <button class="btn btn-icon btn-ghost" id="deleteCut" type="button" title="删除选集" aria-label="删除选集"><span data-cut-icon="trash"></span></button>
+              </div>
+              <div class="cuts-tools" id="cutReadTools">
+                <a class="btn btn-primary" id="readCut"><span data-cut-icon="book"></span>开始阅读</a>
+                <button type="button" id="downloadCut" class="btn btn-outline"><span data-cut-icon="download"></span>导出 CBZ</button>
+              </div>
+            </header>
+            <p id="cutMissing" class="cuts-warning" hidden></p>
+            <section class="cuts-materials" id="cutSources" aria-labelledby="cutSourceTitle">
+              <div class="cuts-source-head">
+                <h2 id="cutSourceTitle" tabindex="-1">点一张收藏图</h2>
+                <span class="cuts-next-steps" id="cutSteps" hidden>
+                  <span data-cut-icon="chevronRight"></span>选页码
+                  <span data-cut-icon="chevronRight"></span>创建选集
+                </span>
+                <button class="btn btn-ghost" type="button" id="toggleCutSources" aria-controls="cutSourceStrip" aria-expanded="false" hidden></button>
+              </div>
+              <p class="cuts-hint" id="cutSourceHint"></p>
+              <input type="search" class="input" id="cutSourceSearch" placeholder="搜索收藏中的作品名或文件名" aria-label="搜索收藏图片" hidden>
+              <p class="cuts-hint" id="cutSourceState" role="status">正在读取收藏图片…</p>
+              <div id="cutSourceStrip" class="cuts-source-strip"></div>
+              <button class="btn btn-outline" type="button" id="moreCutSources" hidden>加载更多收藏</button>
+              <button class="btn btn-outline" type="button" id="retryCutSources" hidden>重新读取收藏</button>
+              <div class="card cuts-empty" id="noCutSources" hidden>
+                <span data-cut-icon="favoriteImages"></span>
+                <h3>先收藏一张图片</h3>
+                <p>在文件浏览里点「看本」，长按喜欢的一页，再点「收藏图片」。回到这里，就能选这一页或前后几页。</p>
+                <a class="btn btn-primary" href="/"><span data-cut-icon="folder"></span>去浏览文件</a>
+              </div>
+            </section>
+            <section id="cutTimeline" aria-labelledby="cutOrderTitle" hidden>
+              <div class="cuts-order">
+                <h3 id="cutOrderTitle">片段顺序</h3>
+                <button class="btn btn-outline" id="cutBlank" type="button" title="用空白页对齐双页"><span data-cut-icon="insertPage"></span>插入空白页</button>
+              </div>
+              <p class="cuts-hint" id="cutTip"></p>
+              <ol id="cutItems" class="cuts-items"></ol>
+            </section>
+            <footer id="cutSetup" class="cuts-setup" hidden>
+              <p>选集由所有用户共享。移动原图后，对应页会失效。</p>
+              <button class="btn btn-ghost" type="button" id="createEmptyCut">先建空选集</button>
+            </footer>
+          </section>
+        </div>
+      </div>
+    </div>
+  </main>
+  <nav class="mobile-bar"></nav>
+</div>
+<dialog class="cuts-gallery" id="cutGallery" aria-labelledby="cutGalleryTitle">
+  <header>
+    <h2 id="cutGalleryTitle">选择选集封面</h2>
+    <button class="btn btn-icon btn-ghost" type="button" id="closeGallery" aria-label="关闭"><span data-cut-icon="x"></span></button>
+  </header>
+  <p>封面只用于显示选集，阅读和导出 CBZ 都按原来的页序。</p>
+  <div class="cuts-gallery-scroll">
+    <div id="cutGalleryImages"></div>
+    <button class="btn btn-outline" id="moreCutImages" type="button" hidden>加载更多</button>
+  </div>
+</dialog>
+</body>
+</html>

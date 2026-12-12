@@ -113,8 +113,11 @@
       var accepted = await request('/api/sync/state', { method: 'POST', body: JSON.stringify({ changes: changes }) });
       changes.forEach(function(change) {
         if (!pending[change.key]) return;
+        // The next edit can arrive after this acknowledgement but before refresh() finishes.
+        var confirmed = accepted.entries && accepted.entries[change.key];
+        if (confirmed) entries[change.key] = confirmed;
         if (JSON.stringify(pending[change.key].value) === JSON.stringify(change.value)) delete pending[change.key];
-        else if (accepted.entries && accepted.entries[change.key]) pending[change.key].base_revision = accepted.entries[change.key].revision;
+        else if (confirmed) pending[change.key].base_revision = confirmed.revision;
       });
       status = '已同步';
       succeeded = true;

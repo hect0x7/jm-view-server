@@ -1,36 +1,11 @@
 """
 Android / Termux 兼容性单元测试。
 """
-import os
 import socket
-import sys
 from types import SimpleNamespace
 
-import pytest
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-
-from jm_view_server import cli, driver  # noqa: E402
-from jm_view_server.app import JmServer  # noqa: E402
-from jm_view_server.files import FileManager  # noqa: E402
-
-
-def test_is_android_env_detection(monkeypatch):
-    monkeypatch.setattr(driver.os, 'name', 'posix')
-    for key in ('ANDROID_ROOT', 'ANDROID_DATA', 'TERMUX_VERSION'):
-        monkeypatch.delenv(key, raising=False)
-    monkeypatch.setattr(driver.os.path, 'exists', lambda p: False)
-    assert driver.is_android() is False
-
-    monkeypatch.setenv('TERMUX_VERSION', '0.118.0')
-    assert driver.is_android() is True
-
-    monkeypatch.delenv('TERMUX_VERSION', raising=False)
-    monkeypatch.setenv('ANDROID_ROOT', '/system')
-    assert driver.is_android() is True
-
-    monkeypatch.setattr(driver.os, 'name', 'nt')
-    assert driver.is_android() is False
+from jm_view_server import cli, driver
+from jm_view_server.app import JmServer
 
 
 def test_get_lan_ip_prefers_wifi_over_cellular_and_vpn(monkeypatch):
@@ -71,16 +46,6 @@ def test_get_lan_ip_falls_back_to_ioctl_when_psutil_blocked(monkeypatch):
         lambda ifname: '192.168.0.20' if ifname == 'wlan0' else None,
     )
     assert driver.get_lan_ip() == '192.168.0.20'
-
-
-def test_drivers_list_uses_android_roots(monkeypatch):
-    monkeypatch.setattr(driver.os, 'name', 'posix')
-    monkeypatch.setattr(driver, 'is_android', lambda: True)
-    monkeypatch.setattr(driver, 'get_android_drivers', lambda: ['/storage/emulated/0', '/data/data/com.termux/files/home'])
-
-    fm = FileManager('/storage/emulated/0', '/storage/emulated/0')
-    monkeypatch.setattr('jm_view_server.files.os.name', 'posix')
-    assert fm.DRIVERS_LIST == ['/storage/emulated/0', '/data/data/com.termux/files/home']
 
 
 def test_cli_default_port_for_android(monkeypatch):

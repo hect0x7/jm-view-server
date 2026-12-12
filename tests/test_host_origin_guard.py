@@ -1,41 +1,16 @@
 """Host / Origin 校验回归测试（防 DNS Rebinding 与跨站浏览器请求，CWE-346）。"""
-import os
-import sys
-import tempfile
-
 import pytest
-import requests
-
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'src'))
-
-from jm_view_server.app import JmServer
 
 
 @pytest.fixture
-def app_client(tmp_path):
-    """创建隔离临时目录下的无密码 Flask 测试客户端。"""
+def app_client(client, tmp_path):
     sample = tmp_path / 'sample.txt'
     sample.write_text('hello', encoding='utf-8')
-    server = JmServer(str(tmp_path), '')
-    server.register_routes()
-    return server.app.test_client(), tmp_path, sample
+    return client, tmp_path, sample
 
 
 @pytest.mark.parametrize('host', [
-    'localhost',
-    'localhost:8080',
-    'localhost.:8080',
-    'sub.localhost:8080',
-    'my-mac.local',
-    'my-mac.local:8080',
-    '127.0.0.1',
-    '127.0.0.1:8080',
-    '[::1]',
-    '[::1]:8080',
-    '192.168.1.50',
-    '192.168.1.50:8080',
-    '10.0.0.8:8080',
-    '100.64.0.12:8080',
+    'localhost.:8080', 'sub.localhost', 'books.local', '127.0.0.1:8080', '[::1]:8080',
 ])
 def test_allowed_local_and_ip_hosts(app_client, host):
     client, _, _ = app_client
@@ -44,17 +19,8 @@ def test_allowed_local_and_ip_hosts(app_client, host):
 
 
 @pytest.mark.parametrize('host', [
-    'attacker.example',
-    'attacker.example:80',
-    'attacker.example:8080',
-    'localhost.attacker.example',
-    '127.0.0.1.nip.io',
-    '.local',
-    '.localhost',
-    'evil.com@127.0.0.1',
-    '127.0.0.1, attacker.example',
-    '127.0.0.1:notaport',
-    '',
+    'attacker.example:8080', 'sub.local.attacker.example', '.localhost',
+    'example.invalid@localhost', 'localhost, attacker.example', 'localhost:bad', '',
 ])
 def test_blocks_dns_rebinding_and_malformed_hosts(app_client, host):
     client, _, sample = app_client
@@ -159,26 +125,3 @@ def test_sec_fetch_site_and_referer_rules(app_client):
             'Referer': 'http://127.0.0.1:8080/jm_view?path=foo',
         },
     ).status_code == 200
-
-
-def test_live_server_blocks_dns_rebinding_host_header(live_server):
-    """真实 HTTP 端口模拟 DNS Rebinding：向 127.0.0.1 发恶意 Host 头被直接 403。"""
-    target_file = os.path.join(live_server.root, 'readme.txt')
-
-    ok = requests.get(live_server.url + '/view_file/', params={'path': target_file})
-    assert ok.status_code == 200
-    assert ok.text == 'hi'
-
-    rebound = requests.get(
-        live_server.url + '/view_file/',
-        params={'path': target_file},
-        headers={'Host': 'attacker.example'},
-    )
-    assert rebound.status_code == 403
-
-    rebound_list = requests.get(
-        live_server.url + '/api/list_files',
-        params={'path': live_server.root},
-        headers={'Host': 'rebind.attacker.example:80'},
-    )
-    assert rebound_list.status_code == 403

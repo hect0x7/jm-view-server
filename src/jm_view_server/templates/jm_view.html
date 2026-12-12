@@ -35,6 +35,7 @@
   <link rel="stylesheet" href="/static/css/reader-contact-sheet.css?t={{ randomArg }}">
   <link rel="stylesheet" href="/static/css/reader-extras.css?t={{ randomArg }}">
   <link rel="stylesheet" href="/static/css/reader-image-actions.css?t={{ randomArg }}">
+  {% if not data.favorites and not data.cut %}<link rel="stylesheet" href="/static/css/reader-proof.css?t={{ randomArg }}">{% endif %}
 </head>
 <body>
 
@@ -44,8 +45,10 @@
 <!-- 顶部悬浮栏 -->
 
 <div class="reader-top">
-  <a href="{{ '/favorites' if data.favorites else '/?path=' ~ data.openFromDir }}" class="r-btn" title="原路返回" id="backBtn"></a>
-  <div class="reader-title"><b title="{{ data.full_path }}">{{ data.full_path }}</b></div>
+  {% set reader_back = '/cuts?cut=' ~ data.cut if data.cut else ('/favorites' if data.favorites else '/?path=' ~ data.openFromDir) %}
+  {% set reader_title = data.title if data.cut else data.full_path %}
+  <a href="{{ reader_back }}" class="r-btn" title="原路返回" aria-label="原路返回" id="backBtn" data-reader-back></a>
+  <div class="reader-title"><b title="{{ reader_title }}">{{ data.title or reader_title }}</b></div>
   <span class="r-progress" id="topProg">-- / --</span>
 </div>
 
@@ -146,8 +149,8 @@
     <a id="loadAll" href="javascript:void(0)" data-tip="加载全部" aria-label="加载全部"></a>
     {% set open_folder_label = '在访达中打开' if data.os_type == 'mac' else ('在资源管理器中打开' if data.os_type == 'windows' else '打开当前文件夹') %}
     <button id="tOpenFolder" type="button" data-tip="{{ open_folder_label }}" aria-label="{{ open_folder_label }}"></button>
-    <a href="{{ '/favorites' if data.favorites else '/?path=' ~ data.openFromDir }}" data-tip="原路返回" aria-label="原路返回"></a>
-    <a href="https://18comic.vip/search/photos?main_tag=0&search_query={{ data.title }}" data-tip="搜原本" aria-label="搜原本" target="_blank" rel="noopener"></a>
+    <a href="{{ reader_back }}" data-tip="原路返回" aria-label="原路返回" data-reader-back></a>
+    {% if not data.cut and not data.favorites %}<a href="https://18comic.vip/search/photos?main_tag=0&search_query={{ data.title|urlencode }}" data-tip="搜原本" aria-label="搜原本" target="_blank" rel="noopener noreferrer"></a>{% endif %}
     <button id="tMore" type="button" data-tip="阅读设置" aria-label="阅读设置" aria-expanded="false"></button>
   </div>
 </div>
@@ -158,35 +161,56 @@
   <section class="reader-grid-sheet" aria-label="漫画缩略图总览">
     <header class="reader-grid-head">
       <div class="reader-grid-heading">
-        <span class="reader-grid-kicker">Contact sheet</span>
-        <h2 id="readerGridTitle">缩略图总览</h2>
-        <p id="readerGridDescription">拖动卡片把手调整页面顺序，悬停或触屏操作可插入空白页对齐双页。</p>
+        <h2 id="readerGridTitle">缩略图<span>总览</span></h2>
+        <span class="reader-grid-stats" id="readerGridStats">共 {{ data.images|length }} 页</span>
+        <p id="readerGridDescription" hidden>点缩略图跳页，拖动调整顺序，悬停或触屏操作可插入空白页。更多操作中可以切换阅读方向、倒序或恢复默认。</p>
       </div>
       <div class="reader-grid-toolbar">
-        <span class="reader-grid-stats" id="readerGridStats">共 {{ data.images|length }} 页</span>
-        <div class="reader-grid-dir-control" id="readerGridDirControl" aria-label="双页排版方向" title="双页排版方向">
-          <button type="button" id="dirLtr" class="reader-grid-dir-btn active" data-reader-direction="ltr" aria-pressed="true" title="常规排版（从左向右）">从左向右</button>
-          <button type="button" id="dirRtl" class="reader-grid-dir-btn" data-reader-direction="rtl" aria-pressed="false" title="日漫标准排版（从右向左）">从右向左</button>
+        <button type="button" id="readerGridDoublePreview" class="reader-grid-toolbar-btn" title="切换缩略图双页对开排版预览" aria-pressed="false" aria-label="双页预览">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="4" width="8" height="16" rx="2"/><rect x="13.5" y="4" width="8" height="16" rx="2"/></svg>
+          <span>双页<span>预览</span></span>
+        </button>
+        {% if not data.favorites and not data.cut %}
+        <button type="button" id="readerGridProof" class="reader-grid-toolbar-btn" title="检查相邻图片，自动补空白页让跨页画面对齐，可撤销" aria-controls="readerProofNotice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 20 11-11-3-3L1 17l3 3Zm5-11 3 3M5 2v4M3 4h4m11 9v6m-3-3h6M19 2v4m-2-2h4"/></svg>
+          <span>智能校对</span>
+        </button>
+        {% endif %}
+        <button type="button" id="readerGridMore" class="reader-grid-icon" aria-expanded="false" aria-controls="readerGridOptions" aria-label="更多操作，排序和阅读方向" title="排序和阅读方向">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+        </button>
+        <div id="readerGridOptions" class="reader-grid-options" role="group" aria-label="排序和阅读方向" hidden>
+          <div class="reader-grid-dir-control" id="readerGridDirControl" role="group" aria-label="双页排版方向">
+            <button type="button" id="dirLtr" class="reader-grid-dir-btn active" data-reader-direction="ltr" aria-pressed="true" title="从左向右"><span aria-hidden="true">→</span> 从左向右</button>
+            <button type="button" id="dirRtl" class="reader-grid-dir-btn" data-reader-direction="rtl" aria-pressed="false" title="从右向左（日漫）"><span aria-hidden="true">←</span> 从右向左</button>
+          </div>
+          <label class="reader-grid-persist-toggle" title="保留这本书的顺序和空白插页，关闭后仅本次阅读有效">
+            <span>记住排序</span>
+            <input type="checkbox" id="readerGridPersist" checked>
+            <span class="reader-grid-persist-slider" aria-hidden="true"></span>
+          </label>
+          <button type="button" id="readerGridReverse" class="reader-grid-toolbar-btn" title="反转整本页面排列顺序">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 20V4m-4 4 4-4 4 4M17 4v16m-4-4 4 4 4-4"/></svg>
+            <span>整本倒序</span>
+          </button>
+          <button type="button" id="readerGridReset" class="reader-grid-toolbar-btn" title="{{ '恢复选集原有的顺序和插页' if data.cut else '恢复原始相册顺序并清空插页' }}">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M16 3h5v5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 21H3v-5"/></svg>
+            <span>恢复默认</span>
+          </button>
         </div>
-        <button type="button" id="readerGridDoublePreview" class="reader-grid-toolbar-btn" title="切换缩略图双页对开排版预览" aria-pressed="false">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:14px;height:14px;"><rect x="3" y="4" width="8" height="16" rx="1.5"/><rect x="13" y="4" width="8" height="16" rx="1.5"/></svg>
-          <span>双页预览</span>
+        <button class="reader-grid-close reader-grid-icon" id="readerGridClose" type="button" aria-label="关闭缩略图总览" title="关闭">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
         </button>
-        <button type="button" id="readerGridReverse" class="reader-grid-toolbar-btn" title="反转整本页面排列顺序">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:14px;height:14px;"><path d="m7 16-4-4 4-4"/><path d="M3 12h18"/><path d="m17 8 4 4-4 4"/></svg>
-          <span>整本倒序</span>
-        </button>
-        <button type="button" id="readerGridReset" class="reader-grid-toolbar-btn" title="恢复原始相册顺序并清空插页">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="width:14px;height:14px;"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M16 3h5v5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 21H3v-5"/></svg>
-          <span>恢复默认</span>
-        </button>
-        <label class="reader-grid-persist-toggle" title="开启后将拖拽排序与插页保存至本地；默认关闭，刷新页面即重置">
-          <input type="checkbox" id="readerGridPersist">
-          <span class="reader-grid-persist-slider"></span>
-          <span class="reader-grid-persist-text">记住排序</span>
-        </label>
-        <button class="reader-grid-close" id="readerGridClose" type="button" aria-label="关闭缩略图总览">×</button>
       </div>
+      {% if not data.favorites and not data.cut %}
+      <div class="reader-proof-notice" id="readerProofNotice" hidden>
+        <span id="readerProofMessage" role="status" aria-live="polite" aria-atomic="true"></span>
+        <button type="button" id="readerProofUndo" hidden>撤销</button>
+        <button type="button" id="readerProofDismiss" class="reader-grid-icon" aria-label="关闭校对提示" title="关闭提示">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg>
+        </button>
+      </div>
+      {% endif %}
     </header>
     <div class="reader-grid" id="readerGrid" role="group" aria-label="漫画页面缩略图"></div>
   </section>
@@ -240,8 +264,11 @@
 <script src="/static/js/image-loader.js?t={{ randomArg }}"></script>
 <script src="/static/js/common.js?t={{ randomArg }}"></script>
 <script id="readerConfig" type="application/json">{{ {
-  'albumId': data.title,
+  'albumId': data.full_path if data.cut else data.title,
   'albumPath': data.full_path,
+  'cut': data.cut|default(''),
+  'cutBlanks': data.cut_blanks|default([]),
+  'cutMissing': data.cut_missing|default(0),
   'nextDirPath': data.next_dir_path,
   'openFromDir': data.openFromDir,
   'favorites': data.favorites|default(false)
@@ -250,6 +277,10 @@
 <script src="/static/js/reader-preferences.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-modes.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-contact-sheet.js?t={{ randomArg }}"></script>
+{% if not data.favorites and not data.cut %}
+<script src="/static/js/reader-proof-engine.js?t={{ randomArg }}" defer></script>
+<script src="/static/js/reader-proof.js?t={{ randomArg }}" defer></script>
+{% endif %}
 <script src="/static/js/reader-image-actions.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-controls.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-favorites.js?t={{ randomArg }}"></script>

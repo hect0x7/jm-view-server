@@ -1,0 +1,51 @@
+{% extends 'discovery_base.html' %}
+{% set title = '随机浏览' %}
+{% set mode = 'radio' %}
+{% set symbol = 'shuffle' %}
+{% set loading = '正在读取收藏图片…' %}
+{% set gesture = '上下滑动换收藏 · 左右翻页 · 轻点看大图' %}
+
+{% block shortcut %}
+  <div class="radio-tools">
+    <button type="button" id="radioFocus" class="ds-icon-button" title="只看画面 (F)" aria-label="只看画面" aria-pressed="false" hidden>
+      <span data-ds-icon="fullscreen"></span>
+    </button>
+  </div>
+{% endblock %}
+{% block controls %}
+  <div class="radio-meta">
+    <span id="radioCount"></span>
+    <time id="radioDate"></time>
+  </div>
+  <h2 id="bookTitle" aria-live="polite"></h2>
+  <div class="radio-context">
+    <div class="radio-pages" role="group" aria-label="翻原书">
+      <button type="button" id="pagePrev" class="ds-icon-button" title="上一页 (←)" aria-label="上一页">
+        <span data-ds-icon="chevronRight" class="ds-left"></span>
+      </button>
+      <span class="radio-page-number" aria-live="polite">
+        第 <b id="pageNo"></b> / <span id="pageTotal"></span> 页
+      </span>
+      <button type="button" id="pageNext" class="ds-icon-button" title="下一页 (→)" aria-label="下一页">
+        <span data-ds-icon="chevronRight"></span>
+      </button>
+    </div>
+    <button type="button" id="radioOrigin" class="radio-origin" title="回到收藏页">
+      <span data-ds-icon="favoriteImages"></span><span id="originText">收藏页</span>
+    </button>
+  </div>
+  <div class="ds-actions">
+    <a id="startReading" class="btn ds-primary"><span data-ds-icon="book"></span>从这页开始读</a>
+  </div>
+  <div class="radio-nav" role="group" aria-label="切换收藏">
+    <button type="button" id="radioPrev" class="btn" title="上一张收藏 (↑)">
+      <span data-ds-icon="arrowUp"></span>上一张
+    </button>
+    <button type="button" id="radioNext" class="btn" title="下一张收藏 (↓)">
+      <span data-ds-icon="arrowDown"></span>下一张
+    </button>
+  </div>
+{% endblock %}
+{% block keys %}
+  <kbd>↑</kbd><kbd>↓</kbd> 换收藏　<kbd>←</kbd><kbd>→</kbd> 翻原书　<kbd>F</kbd> 看大图
+{% endblock %}

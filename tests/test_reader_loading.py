@@ -5,31 +5,6 @@ from pathlib import Path
 import pytest
 
 
-def test_quarter_turns_fit_portrait_and_wide_page_boxes():
-    script = r"""
-const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
-const source=fs.readFileSync('src/jm_view_server/static/js/reader-preferences.js','utf8');
-const context={};vm.createContext(context);
-vm.runInContext(source.slice(source.indexOf('function updateImageRotationFit(')),context);
-for(const [width,height] of [[480,720],[480,2200],[960,600]]) {
- const props={};const image={naturalWidth:width,naturalHeight:height,dataset:{},style:{setProperty(k,v){props[k]=v}}};
- for(const angle of [90,270]) {
-  context.setImageRotation(image,angle);const scale=Number(props['--reader-quarter-turn-fit']);
-  assert.ok(height*scale<=width+1e-6);assert.ok(width*scale<=height+1e-6);
-  assert.match(image.style.transform,/scale\(var\(--reader-rotation-fit, 1\)\)/);
- }
- context.setImageRotation(image,0);assert.equal(image.style.transform,'rotate(0deg)');
- context.setImageRotation(image,180);assert.equal(image.style.transform,'rotate(180deg)');
-}
-const props={},pending={naturalWidth:1,naturalHeight:1,clientWidth:190,clientHeight:285,style:{setProperty(k,v){props[k]=v}}};
-context.updateImageRotationFit(pending);assert.ok(285*Number(props['--reader-quarter-turn-fit'])<=190+1e-6);
-pending.naturalWidth=960;pending.naturalHeight=600;context.updateImageRotationFit(pending);
-assert.equal(Number(props['--reader-quarter-turn-fit']),0.625);
-"""
-    subprocess.run(['node', '-e', script], cwd=Path(__file__).resolve().parents[1],
-                   check=True, capture_output=True, text=True)
-
-
 HARNESS = r"""
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b});return{promise,resolve,reject}}

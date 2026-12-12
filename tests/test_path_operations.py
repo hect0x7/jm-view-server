@@ -5,8 +5,6 @@ from jm_view_server.app import JmServer
 
 @pytest.fixture
 def paths(tmp_path, monkeypatch):
-    monkeypatch.setenv('USERPROFILE', str(tmp_path))
-    monkeypatch.setenv('HOME', str(tmp_path))
     shared = tmp_path / 'shared'
     outside = tmp_path / 'outside'
     shared.mkdir()

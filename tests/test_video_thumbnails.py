@@ -12,8 +12,6 @@ from jm_view_server import windows_thumbnail
 
 @pytest.fixture
 def video_server(tmp_path, monkeypatch):
-    monkeypatch.setenv('HOME', str(tmp_path))
-    monkeypatch.setenv('USERPROFILE', str(tmp_path))
     video = tmp_path / 'sample.MP4'
     video.write_bytes(b'generated invalid video')
     server = JmServer(str(tmp_path), '')

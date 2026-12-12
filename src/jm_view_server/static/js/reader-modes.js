@@ -5,9 +5,11 @@ function cancelReaderPageNavigation() {
   readerPageNavigation.timers.forEach(clearTimeout);
   readerPageNavigation = null;
 }
-['pointerdown', 'wheel', 'keydown', 'blur', 'pagehide'].forEach(function(name) {
+['pointerdown', 'wheel', 'keydown', 'pagehide'].forEach(function(name) {
   window.addEventListener(name, cancelReaderPageNavigation, {capture: true, passive: true});
 });
+// A closing dialog or history restoration can blur a child while the window is still active.
+window.addEventListener('blur', cancelReaderPageNavigation);
 function navigateDoublePage(index, position) {
   cancelReaderPageNavigation();
   var pagePosition = typeof position === 'number' ? position : 0.5;
@@ -88,13 +90,36 @@ function pushDoublePair(groups, first, second, beforePage) {
   });
 }
 
+// 连播的每一本单独留封面槽。手动把不同册的页交错时，按画板顺序展示，
+// 不把此时的接缝推断保存为该册单独打开时的排版。
+function doublePageBooks(seq) {
+  if (typeof ALBUM_RANGES === 'undefined' || !ALBUM_RANGES || ALBUM_RANGES.length < 2) return [seq];
+  var byHead = new Map(), books = [];
+  splitSequenceByAlbum(ALBUM_RANGES).forEach(function(book) {
+    if (book.items.length) byHead.set(book.items[0], book.items);
+  });
+  var cursor = 0;
+  while (cursor < seq.length) {
+    var items = byHead.get(seq[cursor]);
+    if (!items || !items.every(function(item, i) { return seq[cursor + i] === item; })) return null;
+    books.push(items);
+    cursor += items.length;
+  }
+  return books;
+}
+
 function buildDoubleGroups() {
   var groups = [];
   var seq = (typeof pageSequence !== 'undefined' && pageSequence && pageSequence.length) ?
             pageSequence :
             Array.from(pages).map(function(p, i) { return { type: 'page', pageIndex: i }; });
-  if (!seq.length) return groups;
+  if (seq.length) (doublePageBooks(seq) || [seq]).forEach(function(book) {
+    appendDoubleGroups(groups, book);
+  });
+  return groups;
+}
 
+function appendDoubleGroups(groups, seq) {
   var cursor = 0;
   var end = seq.length - 1;
 
@@ -140,8 +165,6 @@ function buildDoubleGroups() {
   if (pendingItem !== null) {
     pushDoublePair(groups, pendingItem, null, null);
   }
-
-  return groups;
 }
 
 function findDoubleGroupIndex(pageIdx) {
@@ -423,12 +446,21 @@ function updateImagePageType(img, loadedImage) {
   }
 }
 
+var readerImageLayoutFrame = null;
 stream.addEventListener('load', function(e) {
   // A timeout replacement keeps the previous page shape while its GIF is shown.
   if (e.target && e.target.currentSrc && e.target.currentSrc.indexOf('data:image/') === 0) return;
   if (e.target && e.target.classList && e.target.classList.contains('page-img')) {
     if (typeof updateImageRotationFit === 'function') updateImageRotationFit(e.target);
     updateImagePageType(e.target);
+    // The viewport center can move to a different page as placeholders expand
+    // even when the browser has no new scroll event to deliver.
+    if (readerInitialized && readerMode === 'scroll' && !readerImageLayoutFrame) {
+      readerImageLayoutFrame = requestAnimationFrame(function() {
+        readerImageLayoutFrame = null;
+        if (readerMode === 'scroll') onScroll();
+      });
+    }
   }
 }, true);
 pages.forEach(function(page) {
@@ -442,7 +474,7 @@ function saveCurrentProgress(idx) {
     var range = ALBUM_RANGES[i];
     if (idx >= range.start && idx <= range.end) {
       try { localStorage.setItem(range.key, String(idx - range.start)); } catch (e) {}
-      if (window.JmvReaderMemory && !readerConfig.favorites && readerHasInteracted) JmvReaderMemory.progress(range.path || readerConfig.albumPath, pages[idx].querySelector('.page-img'));
+      if (window.JmvReaderMemory && !readerConfig.favorites && !readerConfig.cut && readerHasInteracted) JmvReaderMemory.progress(range.path || readerConfig.albumPath, pages[idx].querySelector('.page-img'));
       return;
     }
   }
@@ -462,7 +494,8 @@ function setReaderMode(mode, options) {
   cancelAnimationFrame(viewportRestoreFrame);
   viewportRestoreFrame = null;
   var nextMode = mode === 'single' || mode === 'double' ? mode : 'scroll';
-  var keepIndex = currentPageIdx();
+  var keepIndex = options.initial ? activePageIndex : currentPageIdx();
+  if (options.initial && entryPageIndex < 0) keepIndex = pageAtPosition(0);
   var previousMode = readerMode;
   var switchToDouble = nextMode === 'double' && previousMode !== 'double' && !options.initial && !!pages[keepIndex];
   var pagePosition;
@@ -491,25 +524,27 @@ function setReaderMode(mode, options) {
 
   if (readerMode === 'single') {
     window.scrollTo(0, 0);
-    ensurePageLoaded(activePageIndex);
-    ensurePageLoaded(activePageIndex - 1);
-    ensurePageLoaded(activePageIndex + 1);
+    loadSinglePageAndNeighbors(activePageIndex);
     updateProgress(activePageIndex);
     if (!options.initial) saveCurrentProgress(activePageIndex);
     if (!options.initial) showSingleReaderTip();
   } else if (readerMode === 'double') {
     rebuildDoubleGroups(activePageIndex, {
       behavior: options.initial ? 'auto' : 'smooth',
-      navigateToPage: switchToDouble,
+      navigateToPage: switchToDouble || (options.initial && entryPageIndex >= 0),
       pagePosition: pagePosition
     });
   } else {
-    requestAnimationFrame(function() {
-      if (readerMode !== 'scroll') return;
-      var target = pages[activePageIndex];
-      if (target) target.scrollIntoView({ behavior: options.initial ? 'auto' : 'smooth', block: 'start' });
-      updateProgress(activePageIndex);
-    });
+    if (options.initial && entryPageIndex >= 0) {
+      navigateEntryPage(entryPageIndex);
+    } else {
+      requestAnimationFrame(function() {
+        if (readerMode !== 'scroll' || (options.initial && readerHasInteracted)) return;
+        var target = pages[activePageIndex];
+        if (target && !options.initial) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        updateProgress(activePageIndex);
+      });
+    }
   }
 
   if (options.persist !== false) {
@@ -520,6 +555,29 @@ function setReaderMode(mode, options) {
   updateDocumentScrollProgress(false);
 }
 
+function loadSinglePageAndNeighbors(index) {
+  var order = readerOrder();
+  var position = order.positions[index];
+  ensurePageLoaded(index);
+  if (position > 0) ensurePageLoaded(order.originals[position - 1]);
+  if (position + 1 < order.originals.length) ensurePageLoaded(order.originals[position + 1]);
+}
+
+function navigateEntryPage(index) {
+  cancelReaderPageNavigation();
+  ensurePageLoaded(index);
+  var nav = {index: index, timers: []};
+  readerPageNavigation = nav;
+  function align() {
+    if (readerPageNavigation !== nav || readerMode !== 'scroll') return;
+    pages[index].scrollIntoView({behavior: 'instant', block: 'start'});
+    updateProgress(index);
+  }
+  align();
+  [80, 200, 500, 1100, 2000].forEach(function(ms) { nav.timers.push(setTimeout(align, ms)); });
+  nav.timers.push(setTimeout(function() { if (readerPageNavigation === nav) cancelReaderPageNavigation(); }, 2100));
+}
+
 function gotoPage(idx) {
   if (idx >= pages.length) {
     if (isPagedMode() && isAutoNext && NEXT_DIR_PATH) showJumpCountdown();
@@ -527,15 +585,13 @@ function gotoPage(idx) {
     return;
   }
   idx = Math.max(0, idx);
-  if (idx < pages.length - 1 && typeof cancelJump === 'function') cancelJump();
+  if (readerOrder().positions[idx] < pages.length - 1 && typeof cancelJump === 'function') cancelJump();
   var target = pages[idx];
   if (!target) return;
   activePageIndex = idx;
   if (readerMode === 'single') {
     pages.forEach(function(page, pageIdx) { page.classList.toggle('is-active', pageIdx === idx); });
-    ensurePageLoaded(idx);
-    ensurePageLoaded(idx - 1);
-    ensurePageLoaded(idx + 1);
+    loadSinglePageAndNeighbors(idx);
     target.scrollTop = 0;
     updateGridCurrentPage();
   } else if (readerMode === 'double') {

@@ -91,7 +91,7 @@
           <section class="settings-section" id="browser">
             <div class="settings-section-head">
               <div><span class="settings-icon settings-heading-icon" data-settings-icon="folder" aria-hidden="true"></span><h2>文件浏览</h2></div>
-              <p>决定首页默认布局，并管理侧栏和列表尺寸。</p>
+              <p>设置打开文件浏览时的目录、视图和布局。</p>
             </div>
             <div class="settings-card-grid settings-browser-panel">
               <div class="settings-card settings-card-wide settings-browser-view">
@@ -101,8 +101,13 @@
                 </div>
               </div>
               <div class="settings-card">
+                <button class="settings-switch-row settings-switch-button" id="restoreLastDirectory" type="button" role="switch" aria-checked="true">
+                  <span><b><span class="settings-icon" data-settings-icon="history" aria-hidden="true"></span>恢复上次浏览位置</b><small>在这个浏览器打开文件浏览时，回到上次的目录和滚动位置</small></span><i aria-hidden="true"></i>
+                </button>
+              </div>
+              <div class="settings-card">
                 <button class="settings-switch-row settings-switch-button" id="sidebarCollapsed" type="button" role="switch" aria-checked="false">
-                  <span><b><span class="settings-icon" data-settings-icon="panelLeft" aria-hidden="true"></span>折叠侧栏</b><small>桌面端默认收起侧栏，留出更多浏览空间</small></span><i aria-hidden="true"></i>
+                  <span><b><span class="settings-icon" data-settings-icon="panelLeft" aria-hidden="true"></span>折叠侧栏</b><small>电脑上点左上角图标收放侧栏，点项目名回到共享目录</small></span><i aria-hidden="true"></i>
                 </button>
               </div>
               <div class="settings-card">
@@ -115,7 +120,7 @@
                   <span><b><span class="settings-icon" data-settings-icon="trash" aria-hidden="true"></span>移入回收站前确认</b><small>开启后先确认；关闭时直接回收，可在服务器电脑上恢复</small></span><i aria-hidden="true"></i>
                 </button>
               </div>
-              <div class="settings-card settings-action-card settings-browser-reset">
+              <div class="settings-card settings-card-wide settings-action-card settings-browser-reset">
                 <div class="settings-browser-label"><b><span class="settings-icon" data-settings-icon="slider" aria-hidden="true"></span>恢复布局尺寸</b><small>将拖动调整过的宽度恢复到默认值</small></div>
                 <div class="settings-inline">
                   <button class="btn btn-outline" id="sidebarWidthReset" title="恢复侧栏宽度" aria-label="恢复侧栏宽度"><span class="settings-icon" data-settings-icon="panelLeft" aria-hidden="true"></span>侧栏宽度</button>

@@ -1,5 +1,6 @@
 (function() {
-  if (readerConfig.favorites) {
+  if (readerConfig.cutMissing) toast('已跳过 ' + readerConfig.cutMissing + ' 张失效原图，可在选集内查看', 'warning');
+  if (readerConfig.favorites || readerConfig.cut) {
     document.getElementById('tOpenFolder').style.display = 'none';
     document.getElementById('tAutoNext').style.display = 'none';
   }

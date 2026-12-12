@@ -14,6 +14,12 @@ if version is None:
     print('Set version first!')
     exit(1)
 
+# Resolve README images and section links against the matching GitHub release.
+image_base = f'https://raw.githubusercontent.com/hect0x7/jm-view-server/v{version}/images/'
+readme_url = f'https://github.com/hect0x7/jm-view-server/blob/v{version}/README.md'
+long_description = long_description.replace('](images/', '](' + image_base).replace('src="images/', 'src="' + image_base)
+long_description = long_description.replace('](#', '](' + readme_url + '#')
+
 setup(
     name='jm-view-server',
     version=version,
@@ -32,6 +38,7 @@ setup(
         'psutil',
         'cryptography',
         'Pillow',
+        "pylnk3>=0.4.2; sys_platform == 'win32'",
         'Send2Trash>=1.8.3,<2',
     ],
     keywords=['python', 'jmcomic', 'jm-view-server', '18comic', '禁漫天堂', 'NSFW'],

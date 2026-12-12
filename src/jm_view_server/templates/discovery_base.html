@@ -1,0 +1,82 @@
+{% if mode == 'blindbox' %}
+<dialog id="blindboxDialog" class="discovery discovery-blindbox" aria-labelledby="blindboxTitle">
+{% else %}
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>{{ title }} · 看本</title>
+  <link rel="manifest" href="/static/manifest.webmanifest">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <link rel="icon" type="image/png" href="/static/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <script>
+    (function() {
+      try {
+        var t = localStorage.getItem('jmv-theme');
+        if (t === 'dark' || t === 'light') document.documentElement.setAttribute('data-theme', t);
+      } catch (e) {}
+      if ('serviceWorker' in navigator) window.addEventListener('load', function() {
+        navigator.serviceWorker.register('/sw.js', {scope:'/'}).catch(function() {});
+      });
+    })();
+  </script>
+  <link rel="stylesheet" href="/static/css/app.css?t={{ randomArg }}">
+  <link rel="stylesheet" href="/static/css/discovery.css?t={{ randomArg }}">
+  <link rel="stylesheet" href="/static/css/{{ mode }}.css?t={{ randomArg }}">
+  {% block styles %}{% endblock %}
+  <script defer src="/static/js/app.js?t={{ randomArg }}"></script>
+  <script defer src="/static/js/discovery.js?t={{ randomArg }}"></script>
+  {% block scripts %}{% endblock %}
+  <script defer src="/static/js/{{ mode }}.js?t={{ randomArg }}"></script>
+</head>
+<body class="discovery discovery-{{ mode }}">
+{% endif %}
+  <div class="ds-screen">
+    <header class="ds-top">
+      {% if mode == 'blindbox' %}
+      <h1 id="blindboxTitle"><span data-ds-icon="{{ symbol }}"></span>{{ title }}</h1>
+      {% else %}
+      <a class="ds-back ds-link" href="/favorites" aria-label="返回收藏图片">
+        <span data-ds-icon="chevronRight" class="ds-left"></span><span>收藏图片</span>
+      </a>
+      <h1><span data-ds-icon="{{ symbol }}"></span>{{ title }}</h1>
+      {% endif %}
+      {% block shortcut %}{% endblock %}
+    </header>
+    <div class="ds-player" id="player" hidden>
+      <div id="stage" class="ds-stage" role="group" aria-label="{{ gesture }}">
+        <div id="artwork" class="ds-artwork"></div>
+        <div id="artState" class="ds-art-state" role="status" hidden>
+          <span id="artMessage"></span>
+          <button type="button" id="retryArt" class="btn btn-outline" hidden>重新加载</button>
+        </div>
+      </div>
+      <section class="ds-panel" aria-labelledby="bookTitle">
+        {% block controls %}{% endblock %}
+        <p class="ds-tips">
+          <span class="ds-touch-tip">{{ gesture }}</span>
+          <span class="ds-key-tip">{% block keys %}{% endblock %}</span>
+        </p>
+      </section>
+    </div>
+    <section id="playerState" class="ds-state" role="status">
+      <span data-ds-icon="{{ symbol }}"></span>
+      <h2 id="stateTitle">{{ loading }}</h2>
+      <p id="stateMessage"></p>
+      <div>
+        <button id="retry" type="button" class="btn btn-outline" hidden>重试</button>
+        <a id="stateLink" class="btn btn-primary" hidden></a>
+      </div>
+    </section>
+  </div>
+  {% block dialog %}{% endblock %}
+{% if mode == 'blindbox' %}
+</dialog>
+{% else %}
+</body>
+</html>
+{% endif %}

@@ -25,8 +25,9 @@ function updateFavoriteCounts() {
   bumpCounter(document.getElementById('favoriteAvailableCount'), available);
   var empty = document.getElementById('favoritesEmpty');
   if (empty) empty.hidden = total > 0;
-  var readerLink = document.getElementById('readFavorites');
-  if (readerLink) readerLink.hidden = total === 0;
+  document.querySelectorAll('.favorites-library-actions .btn').forEach(function(link) {
+    link.hidden = available === 0;
+  });
 }
 
 document.addEventListener('jmv:favorites-cleared', function(event) {
