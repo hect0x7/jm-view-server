@@ -88,12 +88,40 @@ document.addEventListener('DOMContentLoaded', () => {
     let lastGlobalMsgId = 0;
     const NOTIFY_POLL_ACTIVE_MS = 5000;
     const NOTIFY_POLL_HIDDEN_MS = 30000;
+    const AUTH_STATE_KEY = 'jmv-auth-state';
     let pollTimer = null;
+    let pollBlocked = false;
+
+    function stopMessagePoll() {
+        pollBlocked = true;
+        if (pollTimer) {
+            clearTimeout(pollTimer);
+            pollTimer = null;
+        }
+    }
+
+    function markAuthState(state) {
+        try {
+            const current = localStorage.getItem(AUTH_STATE_KEY) || '';
+            if (!current.startsWith(state + ':')) {
+                localStorage.setItem(AUTH_STATE_KEY, `${state}:${Date.now()}`);
+            }
+        } catch (e) {
+            // 忽略存储受限场景
+        }
+    }
 
     async function checkNewMessages() {
+        if (pollBlocked) return false;
         try {
             const resp = await fetch(`/api/messages?since_id=${lastGlobalMsgId}&limit=1`);
-            if (!resp.ok) return;
+            if (resp.status === 401 || resp.status === 403) {
+                stopMessagePoll();
+                return false;
+            }
+            if (pollBlocked) return false;
+            if (!resp.ok) return true;
+            markAuthState('logged_in');
             const data = await resp.json();
 
             if (data.messages && data.messages.length > 0) {
@@ -104,17 +132,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
                 lastGlobalMsgId = msg.id;
             }
+            return true;
         } catch (e) {
             // 静默处理错误，不影响其他逻辑
+            return !pollBlocked;
         }
     }
 
     function scheduleMessagePoll() {
         if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; }
+        if (pollBlocked) return;
         const delay = document.hidden ? NOTIFY_POLL_HIDDEN_MS : NOTIFY_POLL_ACTIVE_MS;
         pollTimer = setTimeout(async () => {
-            await checkNewMessages();
-            scheduleMessagePoll();
+            const shouldContinue = await checkNewMessages();
+            if (shouldContinue && !pollBlocked) {
+                scheduleMessagePoll();
+            }
         }, delay);
     }
 
@@ -261,13 +294,43 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     // 启动监听（不自动弹出浏览器权限申请框，避免打断非消息场景）
-    if (window.location.pathname !== '/login') {
-        checkNewMessages().finally(scheduleMessagePoll);
+    const isLoginPage = /^\/login\/?$/.test(window.location.pathname || '');
+    if (!isLoginPage) {
+        const triggerPoll = () => {
+            if (pollBlocked) return;
+            checkNewMessages().then((shouldContinue) => {
+                if (shouldContinue && !pollBlocked) {
+                    scheduleMessagePoll();
+                }
+            });
+        };
+        triggerPoll();
         document.addEventListener('visibilitychange', () => {
+            if (pollBlocked) return;
             if (!document.hidden) {
-                checkNewMessages().finally(scheduleMessagePoll);
+                triggerPoll();
             } else {
                 scheduleMessagePoll();
+            }
+        });
+        window.addEventListener('storage', (event) => {
+            if (event.key !== AUTH_STATE_KEY || typeof event.newValue !== 'string') return;
+            if (event.newValue.startsWith('logged_out:')) {
+                stopMessagePoll();
+            } else if (event.newValue.startsWith('logged_in:') && pollBlocked) {
+                pollBlocked = false;
+                triggerPoll();
+            }
+        });
+        window.addEventListener('pageshow', (event) => {
+            if (!event.persisted) return;
+            try {
+                const state = localStorage.getItem(AUTH_STATE_KEY) || '';
+                if (state.startsWith('logged_out:')) {
+                    stopMessagePoll();
+                }
+            } catch (e) {
+                // 忽略存储受限场景
             }
         });
     }

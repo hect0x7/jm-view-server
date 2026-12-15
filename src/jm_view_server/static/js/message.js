@@ -218,11 +218,42 @@ document.addEventListener('DOMContentLoaded', () => {
         }, delay);
     }
 
+    const AUTH_STATE_KEY = 'jmv-auth-state';
     let pollSeq = 0;
     let pollInFlight = false;
     let pollQueued = false;
+    let authBlocked = false;
+    let pollTimer = null;
+
+    function stopMessagePoll() {
+        authBlocked = true;
+        pollQueued = false;
+        if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+        }
+    }
+
+    function startMessagePoll() {
+        if (pollTimer || authBlocked) return;
+        pollTimer = setInterval(() => {
+            if (polling && !authBlocked) loadMessages();
+        }, POLL_MS);
+    }
+
+    function markAuthState(state) {
+        try {
+            const current = localStorage.getItem(AUTH_STATE_KEY) || '';
+            if (!current.startsWith(state + ':')) {
+                localStorage.setItem(AUTH_STATE_KEY, `${state}:${Date.now()}`);
+            }
+        } catch (e) {
+            // 忽略存储受限场景
+        }
+    }
 
     async function loadMessages() {
+        if (authBlocked) return;
         if (pollInFlight) {
             pollQueued = true;
             return;
@@ -231,9 +262,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const seq = ++pollSeq;
         try {
             const resp = await fetch(`/api/messages?since_id=${lastMsgId}`);
-            if (!resp.ok || seq !== pollSeq) return;
+            if (resp.status === 401 || resp.status === 403) {
+                stopMessagePoll();
+                return;
+            }
+            if (authBlocked || !resp.ok || seq !== pollSeq) return;
+            markAuthState('logged_in');
             const data = await resp.json();
-            if (seq !== pollSeq) return;
+            if (authBlocked || seq !== pollSeq) return;
 
             if (data.active_ids) {
                 const activeSet = new Set(data.active_ids.map(Number));
@@ -253,9 +289,11 @@ document.addEventListener('DOMContentLoaded', () => {
             console.error('拉取消息失败:', e);
         } finally {
             pollInFlight = false;
-            if (pollQueued) {
+            if (pollQueued && !authBlocked) {
                 pollQueued = false;
                 loadMessages();
+            } else {
+                pollQueued = false;
             }
         }
     }
@@ -468,12 +506,33 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     loadMessages();
-    setInterval(() => {
-        if (polling) loadMessages();
-    }, POLL_MS);
+    startMessagePoll();
 
     document.addEventListener('visibilitychange', () => {
         polling = !document.hidden;
-        if (polling) loadMessages();
+        if (polling && !authBlocked) loadMessages();
+    });
+
+    window.addEventListener('storage', (event) => {
+        if (event.key !== AUTH_STATE_KEY || typeof event.newValue !== 'string') return;
+        if (event.newValue.startsWith('logged_out:')) {
+            stopMessagePoll();
+        } else if (event.newValue.startsWith('logged_in:') && authBlocked) {
+            authBlocked = false;
+            startMessagePoll();
+            if (polling) loadMessages();
+        }
+    });
+
+    window.addEventListener('pageshow', (event) => {
+        if (!event.persisted) return;
+        try {
+            const state = localStorage.getItem(AUTH_STATE_KEY) || '';
+            if (state.startsWith('logged_out:')) {
+                stopMessagePoll();
+            }
+        } catch (e) {
+            // 忽略存储受限场景
+        }
     });
 });

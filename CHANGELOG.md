@@ -2,6 +2,12 @@
 
 本文件记录 `jm-view-server` 的重要版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [v0.3.15] - 2026-12-15
+
+### Fixed
+
+- 修复未登录或会话失效后，后台仍持续轮询 `/api/messages` 与 `/api/sync/config` 导致服务端不断返回 `403` / `401` 的问题：登录页跳过轮询并广播未登录态，收到鉴权失败或跨标签页登出信号后立即停止定时与切回前台轮询，重新登录后自动恢复。
+
 ## [v0.3.14] - 2026-12-13
 
 ### Added

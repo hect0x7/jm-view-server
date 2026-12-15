@@ -2,6 +2,33 @@
   'use strict';
   var config = { enabled: false, scopes: {} }, entries = {}, pending = {}, participating = false;
   var applying = false, operation = Promise.resolve(), status = '正在连接', storageKey = null, localBookmarks = [], lastApplied = '', conflictNotice = false;
+  var AUTH_STATE_KEY = 'jmv-auth-state', authBlocked = false, pollTimer = null;
+  function isLoginPage() {
+    return /^\/login\/?$/.test((window.location && window.location.pathname) || '');
+  }
+  function stopSyncPoll() {
+    authBlocked = true;
+    if (pollTimer !== null) {
+      if (typeof window.clearInterval === 'function') window.clearInterval(pollTimer);
+      pollTimer = null;
+    }
+    if (setRecord.timer) {
+      window.clearTimeout(setRecord.timer);
+      setRecord.timer = null;
+    }
+  }
+  function startSyncPoll() {
+    if (pollTimer !== null || authBlocked || isLoginPage()) return;
+    pollTimer = window.setInterval(function() { if (participating && !document.hidden && !authBlocked) refresh(); }, 5000);
+  }
+  function markAuthState(state) {
+    try {
+      var current = localStorage.getItem(AUTH_STATE_KEY) || '';
+      if (current.indexOf(state + ':') !== 0) {
+        localStorage.setItem(AUTH_STATE_KEY, state + ':' + Date.now());
+      }
+    } catch (error) {}
+  }
   async function acquire() {
     var previous = operation, release;
     operation = new Promise(function(resolve) { release = resolve; });
@@ -38,8 +65,15 @@
     var timeout = controller ? window.setTimeout(function() { controller.abort(); }, 10000) : null;
     try {
       var response = await fetch(url, Object.assign({ headers: { 'Content-Type': 'application/json' }, cache: 'no-store', signal: controller ? controller.signal : undefined }, options || {}));
-      var data = await response.json();
-      if (!response.ok) { var error = new Error(data.error || '同步请求失败'); error.conflict = response.status === 409; throw error; }
+      var data = {};
+      try { data = await response.json(); } catch (parseError) { data = {}; }
+      if (!response.ok) {
+        var error = new Error((data && data.error) || '同步请求失败');
+        error.status = response.status;
+        error.conflict = response.status === 409;
+        error.unauthorized = response.status === 401;
+        throw error;
+      }
       return data;
     } finally { if (timeout !== null) window.clearTimeout(timeout); }
   }
@@ -67,9 +101,13 @@
     } finally { applying = false; }
   }
   async function refresh() {
+    if (authBlocked || isLoginPage()) return;
     var release = await acquire();
+    if (authBlocked || isLoginPage()) { release(); return; }
     try {
       config = await request('/api/sync/config');
+      if (authBlocked) return;
+      markAuthState('logged_in');
       var nextKey = 'jmv-sync:' + config.server_id;
       if (storageKey !== nextKey) {
         storageKey = nextKey;
@@ -88,6 +126,7 @@
       Object.keys(pending).forEach(function(key) { if (!allows(scope(key))) delete pending[key]; });
       if (participating && config.enabled) {
         var snapshot = await request('/api/sync/state');
+        if (authBlocked) return;
         entries = snapshot.entries || {};
         // 不把陈旧离线操作自动重放为新的写入，防止复活已删除的记录。
         var conflicted = false;
@@ -100,17 +139,22 @@
         status = conflictNotice ? '其他设备已更新，已采用服务器数据，请检查后重新操作' : Object.keys(pending).length ? '有修改待同步，请重试' : '已同步';
       } else status = participating ? '等待服务器开启同步' : '此浏览器未参与同步';
       persist();
-    } catch (error) { status = Object.keys(pending).length ? '待同步：连接失败，可重试' : '连接失败，可重试'; }
+    } catch (error) {
+      if (error && error.unauthorized) { stopSyncPoll(); status = '登录已失效，请重新登录'; }
+      else status = Object.keys(pending).length ? '待同步：连接失败，可重试' : '连接失败，可重试';
+    }
     finally { release(); signal(); }
   }
   async function flush() {
+    if (authBlocked || isLoginPage()) return;
     var release = await acquire();
-    if (!participating || !config.enabled) { release(); return; }
+    if (authBlocked || !participating || !config.enabled) { release(); return; }
     var changes = Object.keys(pending).filter(function(key) { return allows(scope(key)); }).slice(0, 100).map(function(key) { return Object.assign({ key: key }, pending[key]); });
     if (!changes.length) { release(); return; }
     var succeeded = false;
     try {
       var accepted = await request('/api/sync/state', { method: 'POST', body: JSON.stringify({ changes: changes }) });
+      if (authBlocked) return;
       changes.forEach(function(change) {
         if (!pending[change.key]) return;
         // The next edit can arrive after this acknowledgement but before refresh() finishes.
@@ -122,18 +166,21 @@
       status = '已同步';
       succeeded = true;
     } catch (error) {
-      if (error.conflict) { changes.forEach(function(change) { delete pending[change.key]; }); conflictNotice = true; status = '其他设备已更新，已采用服务器数据'; }
+      if (error && error.unauthorized) { stopSyncPoll(); status = '登录已失效，请重新登录'; }
+      else if (error.conflict) { changes.forEach(function(change) { delete pending[change.key]; }); conflictNotice = true; status = '其他设备已更新，已采用服务器数据'; }
       else status = '待同步：连接失败，可重试';
     } finally { release(); persist(); signal(); }
+    if (authBlocked) return;
     await refresh();
-    if (succeeded && Object.keys(pending).length) window.setTimeout(flush, 180);
+    if (succeeded && !authBlocked && Object.keys(pending).length) window.setTimeout(flush, 180);
   }
   function setRecord(key, value) {
     if (applying || !allows(scope(key))) return;
     conflictNotice = false;
     if (!pending[key] && Object.keys(pending).length >= 1000) { status = '待同步记录已满，请先重试'; signal(); return; }
     pending[key] = { value: value, base_revision: pending[key] ? pending[key].base_revision : entries[key] ? entries[key].revision : 0 };
-    persist(); signal(); window.clearTimeout(setRecord.timer); setRecord.timer = window.setTimeout(flush, 180);
+    persist(); signal(); window.clearTimeout(setRecord.timer);
+    if (!authBlocked) setRecord.timer = window.setTimeout(flush, 180);
   }
   async function setEnabled(value, initialize) {
     if (value) window.dispatchEvent(new CustomEvent('jmv:sync-before-enable'));
@@ -159,18 +206,41 @@
     bookmarks.forEach(function(item) { var key = 'bookmark:' + canonicalPath(item.path); if (!entries[key]) setRecord(key, { path: item.path, timestamp: item.timestamp }); });
   }
   window.addEventListener('jmv:preference-change', function(event) { var name = event.detail.name; if (preferenceNames.indexOf(name) >= 0) setRecord('preference:' + name, event.detail.value); });
-  window.addEventListener('focus', refresh);
-  document.addEventListener('visibilitychange', function() { if (!document.hidden) refresh(); });
-  window.addEventListener('storage', function(event) { if (event.key === storageKey) { storageKey = null; refresh(); } });
-  window.setInterval(function() { if (participating && !document.hidden) refresh(); }, 5000);
+  window.addEventListener('focus', function() { if (!authBlocked) refresh(); });
+  document.addEventListener('visibilitychange', function() { if (!document.hidden && !authBlocked) refresh(); });
+  window.addEventListener('storage', function(event) {
+    if (event.key === AUTH_STATE_KEY && typeof event.newValue === 'string') {
+      if (event.newValue.indexOf('logged_out:') === 0) {
+        stopSyncPoll();
+      } else if (event.newValue.indexOf('logged_in:') === 0 && authBlocked) {
+        authBlocked = false;
+        startSyncPoll();
+        refresh();
+      }
+      return;
+    }
+    if (event.key === storageKey && !authBlocked) { storageKey = null; refresh(); }
+  });
+  window.addEventListener('pageshow', function(event) {
+    if (!event.persisted) return;
+    try {
+      var state = localStorage.getItem(AUTH_STATE_KEY) || '';
+      if (state.indexOf('logged_out:') === 0) stopSyncPoll();
+    } catch (error) {}
+  });
   window.JmvSync = {
     canonicalPath: canonicalPath, setRecord: setRecord,
     getRecord: function(key) { var record = pending[key] || entries[key]; return allows(scope(key)) && record ? record.value : undefined; },
     isEnabled: function() { return participating && config.enabled; }, allows: allows,
-    refresh: refresh, retry: async function() { await refresh(); await flush(); }, setEnabled: setEnabled,
+    refresh: refresh, retry: async function() { if (authBlocked && !isLoginPage()) { authBlocked = false; startSyncPoll(); } await refresh(); if (!authBlocked) await flush(); }, setEnabled: setEnabled,
     mergeBookmarks: mergeBookmarks, getStatus: function() { return { config: config, participating: participating, status: status, entries: entries }; },
     clearScope: function(name) { Object.keys(Object.assign({}, entries, pending)).forEach(function(key) { if (scope(key) === name) setRecord(key, null); }); },
     saveConfig: async function(value) { await request('/api/sync/config', { method: 'PUT', body: JSON.stringify(Object.assign({}, value, { base_revision: config.revision })) }); await refresh(); }
   };
-  window.JmvSync.ready = refresh();
+  if (!isLoginPage()) {
+    startSyncPoll();
+    window.JmvSync.ready = refresh();
+  } else {
+    window.JmvSync.ready = Promise.resolve();
+  }
 })();

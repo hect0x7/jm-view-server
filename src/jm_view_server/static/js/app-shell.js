@@ -53,10 +53,12 @@ function renderShell(active) {
   applyAppearance();
 
   // 动态拉取后端版本号
-  fetch('/api/info').then(r => r.json()).then(data => {
-    const badge = document.getElementById('app-version-badge');
-    if (badge && data.version) badge.textContent = `本地看本 · v${data.version}`;
-  }).catch(e => console.error('Failed to fetch app version:', e));
+  if (!/^\/login\/?$/.test(window.location.pathname || '')) {
+    fetch('/api/info').then(r => (r.ok ? r.json() : null)).then(data => {
+      const badge = document.getElementById('app-version-badge');
+      if (badge && data && data.version) badge.textContent = `本地看本 · v${data.version}`;
+    }).catch(e => console.error('Failed to fetch app version:', e));
+  }
   if (active === 'files' && window.location.pathname === '/') setTimeout(function() { showJmvOnboarding(false); }, 450);
 }
 window.renderShell = renderShell;
