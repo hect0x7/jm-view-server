@@ -27,7 +27,18 @@
 >
 > [**在线体验**](https://hect0x7.github.io/works/jm-view-server/) · [**小白快速上手指南**](#-小白快速上手指南)
 
+<div align="center">
+
+https://github.com/user-attachments/assets/72323281-cee1-4d68-90a8-5153afd51f63
+
+</div>
+
+<details>
+<summary>🗺️ <b>展开查看：JMComic &amp; jm-view-server 架构与流程图</b></summary>
+<br>
+
 ![架构与流程图](https://raw.githubusercontent.com/hect0x7/hect0x7/master/images/jmcomic-intro-main.png)
+</details>
 
 ---
 
