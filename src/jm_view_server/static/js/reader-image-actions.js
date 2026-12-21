@@ -143,7 +143,17 @@ window.addEventListener('jmv:reader-image-replaced', function(event) {
 stream.addEventListener('touchend', function(event) {
   if (event.cancelable && imageActions.classList.contains('show')) event.preventDefault();
 }, {passive: false});
-stream.addEventListener('contextmenu', function(event) { if (event.target.closest && event.target.closest('.page-img')) event.preventDefault(); });
+stream.addEventListener('contextmenu', function(event) {
+  var image = event.target.closest ? event.target.closest('.page-img') : null;
+  if (!image) return;
+  event.preventDefault();
+  var isDesktopContext = event.pointerType === 'mouse' ||
+    (!event.pointerType && typeof desktopToolbarQuery !== 'undefined' && desktopToolbarQuery.matches);
+  if (isDesktopContext && imageActions && !imageActions.classList.contains('show')) {
+    cancelImageHold();
+    openImageActions(image);
+  }
+});
 stream.addEventListener('dragstart', function(event) { if (event.target.closest && event.target.closest('.page-img')) event.preventDefault(); });
 
 imageActionClose.addEventListener('click', closeImageActions);

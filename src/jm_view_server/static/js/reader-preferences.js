@@ -615,7 +615,10 @@ function appendNextAlbumData(res) {
     end: startIdx + newImagesCount - 1,
     key: 'jmv-progress:' + res.full_path,
     path: res.full_path,
-    title: res.title
+    title: res.title,
+    metadata: res.metadata || null,
+    inferredJmId: res.inferred_jm_id || '',
+    dirImageCount: Number(res.dir_image_count) || newImagesCount
   });
 
   // 保留两个下拉列表中已选的原图，同时更新前面各册的总页数。

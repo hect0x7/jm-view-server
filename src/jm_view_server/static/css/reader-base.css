@@ -175,17 +175,6 @@ html.reader-progress-prehidden .r-bottom,
   display: flex; flex-direction: column; gap: 8px;
 }
 .more-pop.show { opacity: 1; pointer-events: auto; transform: translateX(0) scale(1); }
-.jump-pop {
-  position: absolute; right: calc(100% + 12px); top: 50%;
-  transform: translateY(-50%) scale(.96);
-  background: color-mix(in srgb, var(--bg-elevated) 86%, transparent); backdrop-filter: blur(16px);
-  border: 1px solid var(--border); border-radius: var(--r-md);
-  box-shadow: var(--shadow-lg); padding: 8px;
-  opacity: 0; pointer-events: none;
-  transition: opacity .14s var(--ease), transform .14s var(--ease);
-  z-index: 40;
-}
-.jump-pop.show { opacity: 1; pointer-events: auto; transform: translateY(-50%) scale(1); }
 .reader-size-range-control { display: flex; align-items: center; min-width: 0; }
 .reader-size-range-control input {
   width: 100%; height: 20px; margin: 0; cursor: pointer;
@@ -210,20 +199,6 @@ html.reader-progress-prehidden .r-bottom,
   background: var(--brand); box-shadow: 0 2px 8px color-mix(in srgb, var(--brand) 34%, transparent);
 }
 .reader-size-range-control[hidden] { display: none; }
-.jump-pop select {
-  display: block; box-sizing: border-box;
-  min-width: 130px; height: 38px;
-  background: var(--bg-sunken); color: var(--text);
-  border: 1px solid var(--border); border-radius: var(--r-sm);
-  padding: 0 34px 0 12px; font-size: 14px; font-family: var(--font-mono);
-  letter-spacing: .04em; cursor: pointer;
-  appearance: none; -webkit-appearance: none; -moz-appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239a9db0' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat; background-position: right 10px center; background-size: 15px;
-  transition: border-color .14s var(--ease);
-}
-.jump-pop select:focus { outline: none; border-color: var(--brand); }
-.jump-pop select option { background: var(--bg-elevated); color: var(--text); }
 
 .r-track {
   position: relative;
@@ -255,16 +230,34 @@ html.reader-progress-prehidden .r-bottom,
   transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .r-track.is-scrubbing .r-track-tip { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
-.r-count { font-family: var(--font-mono); font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
+.r-page-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  flex-shrink: 0; height: 34px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--bg-elevated) 80%, transparent);
+  backdrop-filter: blur(12px);
+  color: var(--text);
+  font-family: var(--font-sans); font-size: var(--fs-meta, 13px); font-weight: 500;
+  font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.r-page-pill:focus { outline: none; }
+.r-page-pill:focus-visible { border-color: var(--brand); box-shadow: 0 0 0 3px var(--brand-ring); }
+@media (hover: hover) {
+  .r-page-pill:hover { background: var(--bg-sunken); border-color: var(--border-strong); }
+}
+.r-page-pill[aria-expanded="true"] {
+  background: var(--brand-soft); color: var(--brand);
+  border-color: color-mix(in srgb, var(--brand) 38%, var(--border));
+}
+.r-page-pill-caret {
+  width: 13px; height: 13px; color: var(--text-muted); flex-shrink: 0;
+  transition: transform var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.r-page-pill[aria-expanded="true"] .r-page-pill-caret {
+  color: var(--brand); transform: rotate(180deg);
+}
 @media (max-width: 640px) {
   .r-bottom { gap: var(--sp-3); padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px)); }
-  .r-count { display: none; }
 }
-.r-jump {
-  background: var(--bg-sunken); color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md); height: 34px; padding: 0 12px;
-  font-size: 13px; font-family: var(--font-mono);
-  cursor: pointer;
-}
-.r-jump option { background: var(--bg-elevated); color: var(--text); }

@@ -6,6 +6,7 @@ from flask import abort, jsonify, redirect, render_template, request, Response
 from send2trash import send2trash
 
 from ..driver import get_lan_ip
+from ..metadata import attach_episode_local_paths
 
 
 class FileRoutesMixin:
@@ -27,13 +28,17 @@ class FileRoutesMixin:
         if common.file_not_exists(path):
             return abort(404)
 
+        display_host = self.get_display_host(get_lan_ip)
+        port = self.extra.get('port', self.DEFAULT_PORT)
         return render_template('index_spa.html',
                                data={
                                    'currentPath': path,
                                    'defaultPath': self.file_manager.default_path,
                                    'drivers': self.file_manager.DRIVERS_LIST,
-                                   'lan_ip': get_lan_ip(),
-                                   'port': self.extra.get('port', self.DEFAULT_PORT)
+                                   'lan_ip': display_host,
+                                   'port': port,
+                                   'server_addr': f'{display_host}:{port}',
+                                   'lan_url': f'http://{display_host}:{port}',
                                },
                                randomArg=self.url_random_arg())
 
@@ -51,10 +56,22 @@ class FileRoutesMixin:
         if common.file_not_exists(path):
             return jsonify({'error': 'Path not found'}), 404
 
-        files_data = self.file_manager.get_files_data(path, update_current=False)
+        files_data, default_sort_field, default_sort_dir = self.file_manager.get_files_data_with_sort(
+            path, update_current=False
+        )
+        current_meta = attach_episode_local_paths(
+            self.file_manager.metadata_store.read_dir_metadata(path),
+            path,
+            metadata_store=self.file_manager.metadata_store,
+        )
         return jsonify({
             'currentPath': path,
-            'files': files_data
+            'files': files_data,
+            'default_sort_field': default_sort_field,
+            'default_sort_dir': default_sort_dir,
+            'currentMeta': current_meta,
+            'currentCanJmView': self.file_manager.check_dir_can_open_jm_view(path),
+            'currentDirImageCount': self.file_manager.count_dir_images(path),
         })
 
     def api_album_images(self):
@@ -75,7 +92,8 @@ class FileRoutesMixin:
         images = self.file_manager.get_jm_view_images(path)
         return jsonify({
             'title': common.of_file_name(path),
-            'images': images
+            'images': images,
+            'metadata': self.file_manager.metadata_store.read_dir_metadata(path),
         })
 
     def api_open_file(self):
@@ -201,7 +219,7 @@ class FileRoutesMixin:
         if common.file_not_exists(path_abs) or not os.path.isdir(path_abs):
             return jsonify({'error': 'Directory not found'}), 404
 
-        # 收集目录下的图片文件（仅当前层，与看本一致）
+        # 收集目录下的图片文件（仅当前层，与看本一致），并附带目录内已识别的元数据文件
         images = []
         total = 0
         for f in self.file_manager.files_of_dir_safe(path_abs):
@@ -216,6 +234,13 @@ class FileRoutesMixin:
         if not images:
             return jsonify({'error': 'No image files in directory'}), 404
 
+        meta_files = self.file_manager.metadata_store.find_metadata_files(path_abs)
+        for mf in meta_files:
+            try:
+                total += os.path.getsize(mf)
+            except OSError:
+                continue
+
         import zipfile
         zip_name = common.of_file_name(path_abs) + '.zip'
 
@@ -228,6 +253,12 @@ class FileRoutesMixin:
                     added += 1
                 except (OSError, PermissionError):
                     continue
+            if added:
+                for mf in meta_files:
+                    try:
+                        zf.write(mf, arcname=common.of_file_name(mf))
+                    except (OSError, PermissionError):
+                        continue
             return added
 
         if total < self.ZIP_MEMORY_THRESHOLD:

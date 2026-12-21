@@ -378,27 +378,62 @@ function initSettingsPage() {
     });
   }
 
-  var themeSelect = document.getElementById('themeSelect');
-  themeSelect.value = prefs.get('theme') || 'system';
-  themeSelect.addEventListener('change', function() {
-    runSettingsUpdate(themeSelect, function() {
-      var value = themeSelect.value;
+  var themeSegment = document.getElementById('themeSegment');
+  var themeButtons = themeSegment ? Array.prototype.slice.call(themeSegment.querySelectorAll('[role="radio"][data-value]')) : [];
+  function renderThemeSegment(value) {
+    var current = value === 'light' || value === 'dark' ? value : 'system';
+    themeButtons.forEach(function(button) {
+      var active = button.dataset.value === current;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-checked', active ? 'true' : 'false');
+      button.tabIndex = active ? 0 : -1;
+    });
+  }
+  function applyThemeSelection(button) {
+    if (!button) return;
+    var value = button.dataset.value;
+    runSettingsUpdate(button, function() {
       if (value === 'system') prefs.remove('theme'); else prefs.set('theme', value);
       var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
       var resolved = value === 'system' ? (prefersDark ? 'dark' : 'light') : value;
       document.documentElement.setAttribute('data-theme', resolved);
       if (window.syncThemeToggleControls) window.syncThemeToggleControls(resolved);
+      renderThemeSegment(value);
       notify('颜色模式已更新');
     }, { keepFocus: true });
-  });
+  }
+  if (themeSegment) {
+    renderThemeSegment(prefs.get('theme') || 'system');
+    themeSegment.addEventListener('click', function(event) {
+      var button = event.target.closest('[role="radio"][data-value]');
+      if (!button || !themeSegment.contains(button)) return;
+      event.preventDefault();
+      applyThemeSelection(button);
+    });
+    themeSegment.addEventListener('keydown', function(event) {
+      if (!themeButtons.length) return;
+      var idx = themeButtons.indexOf(document.activeElement);
+      if (idx === -1) return;
+      var nextIdx = -1;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIdx = (idx + 1) % themeButtons.length;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIdx = (idx - 1 + themeButtons.length) % themeButtons.length;
+      else if (event.key === 'Home') nextIdx = 0;
+      else if (event.key === 'End') nextIdx = themeButtons.length - 1;
+      if (nextIdx >= 0) {
+        event.preventDefault();
+        themeButtons[nextIdx].focus({ preventScroll: true });
+        applyThemeSelection(themeButtons[nextIdx]);
+      }
+    });
+  }
   window.addEventListener('jmv:preference-change', function(event) {
     if (event.detail && event.detail.name === 'theme') {
-      themeSelect.value = prefs.get('theme') || 'system';
+      renderThemeSegment(prefs.get('theme') || 'system');
     }
   });
   window.addEventListener('storage', function(event) {
-    if (event.key === 'jmv-theme') {
-      themeSelect.value = prefs.get('theme') || 'system';
+    if (event.key === 'jmv-theme' || event.key === null) {
+      renderThemeSegment(prefs.get('theme') || 'system');
     }
   });
 

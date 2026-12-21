@@ -255,7 +255,49 @@
   .cuts-workspace { grid-template-columns: minmax(0,1fr); gap: 14px; }
   .cuts-shelf { display: none; }
   .cuts-select { display: flex; align-items: center; gap: 12px; font-size: 14px; font-weight: 600; white-space: nowrap; }
-  .cuts-select select { min-width: 0; min-height: 44px; background: var(--bg-elevated); text-overflow: ellipsis; font-family: inherit; }
+  .cuts-select-label { flex-shrink: 0; color: var(--text); }
+  .cuts-menu-anchor { position: relative; flex: 1; min-width: 0; }
+  .cuts-menu-trigger {
+    width: 100%; min-width: 0; min-height: 44px; padding: 0 12px;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--bg-elevated); color: var(--text);
+    font-family: inherit; font-size: 14px; font-weight: 500; text-align: left;
+  }
+  .cuts-menu-trigger[aria-expanded="true"] { border-color: var(--brand); }
+  .cuts-menu-trigger-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cuts-menu-caret { flex-shrink: 0; color: var(--text-muted); font-size: 12px; transition: transform var(--dur-fast) var(--ease-out); }
+  .cuts-menu-trigger[aria-expanded="true"] .cuts-menu-caret { transform: rotate(180deg); color: var(--brand); }
+  .cuts-menu-panel {
+    position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 45;
+    display: flex; flex-direction: column; gap: 2px; padding: 4px;
+    max-height: min(280px, 46dvh); overflow-y: auto; overscroll-behavior: contain;
+    border: 1px solid var(--border); border-radius: var(--r-md);
+    background: var(--bg-elevated); box-shadow: var(--popover-glow, var(--shadow-lg));
+  }
+  .cuts-menu-item {
+    width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: var(--r-sm);
+    background: transparent; color: var(--text); font-family: inherit; font-size: 14px; font-weight: 400;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    text-align: left; cursor: pointer; flex-shrink: 0;
+    transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  }
+  .cuts-menu-item:hover,
+  .cuts-menu-item:focus-visible { background: var(--bg-sunken); outline: none; }
+  .cuts-menu-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .cuts-menu-item-check { flex-shrink: 0; color: var(--brand); font-weight: 700; opacity: 0; }
+  .cuts-menu-item[aria-checked="true"] { color: var(--brand); font-weight: 600; background: transparent; }
+  .cuts-menu-item[aria-checked="true"]:hover { background: var(--bg-sunken); }
+  .cuts-menu-item[aria-checked="true"] .cuts-menu-item-check { opacity: 1; }
+}
+:root[data-theme="dark"] .cuts-menu-panel {
+  border-color: var(--popover-border, #3a4055);
+  box-shadow: var(--popover-glow, 0 0 0 1px rgba(255,255,255,.06), var(--shadow-lg));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .cuts-menu-panel {
+    border-color: var(--popover-border, #3a4055);
+    box-shadow: var(--popover-glow, 0 0 0 1px rgba(255,255,255,.06), var(--shadow-lg));
+  }
 }
 @container (max-width: 680px) {
   .cuts-hero { padding: 16px; grid-template-columns: 94px minmax(0, 1fr) auto; gap: 10px 16px; }

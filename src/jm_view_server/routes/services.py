@@ -1,4 +1,5 @@
 import os
+from urllib.parse import quote
 from flask import abort
 from flask import render_template, send_from_directory
 from flask import jsonify, redirect, request
@@ -109,9 +110,10 @@ class ServiceRoutesMixin:
         is_local = client_ip in ('127.0.0.1', '::1', 'localhost')
         default_nickname = 'server' if is_local else client_ip
 
+        display_host = self.get_display_host(get_lan_ip)
         return render_template(
             self.url_format(self.mobile_check(), 'message.html'),
-            server_addr=f'{get_lan_ip()}:{self.extra.get("port", self.DEFAULT_PORT)}',
+            server_addr=f'{display_host}:{self.extra.get("port", self.DEFAULT_PORT)}',
             default_nickname=default_nickname,
             is_local=is_local,
             randomArg=self.url_random_arg()
@@ -267,3 +269,153 @@ class ServiceRoutesMixin:
             except OSError as e:
                 return jsonify({'error': f'Clear failed: {e}'}), 500
         return jsonify({'status': 'ok'})
+
+    # ===== 漫画元数据读取与补写 =====
+
+    def api_metadata(self):
+        """API: 获取指定漫画目录的完整元数据与推断 JM ID。"""
+        if not self.verify():
+            return jsonify({'error': 'Unauthorized'}), 401
+
+        path = request.args.get('path', None)
+        if not isinstance(path, str) or not path.strip() or '\x00' in path:
+            return jsonify({'error': '需要有效的目录路径'}), 400
+
+        abs_path = os.path.abspath(path)
+        if os.path.isfile(abs_path):
+            abs_path = os.path.dirname(abs_path)
+        if not os.path.isdir(abs_path):
+            return jsonify({'error': '目录不存在'}), 404
+
+        from ..metadata import attach_episode_local_paths, infer_jm_id_from_dirname, summarize_metadata
+        raw_meta = self.file_manager.metadata_store.read_dir_metadata(abs_path)
+        meta = attach_episode_local_paths(raw_meta, abs_path, metadata_store=self.file_manager.metadata_store)
+        dir_image_count = self.file_manager.count_dir_images(abs_path)
+        return jsonify({
+            'status': 'ok',
+            'path': abs_path,
+            'metadata': meta,
+            'summary': summarize_metadata(
+                meta,
+                dirname=os.path.basename(abs_path),
+                local_image_count=dir_image_count,
+            ),
+            'inferred_jm_id': infer_jm_id_from_dirname(os.path.basename(abs_path)),
+            'dir_image_count': dir_image_count,
+        })
+
+    def api_metadata_raw(self):
+        """API: 只读预览已知漫画元数据文件原文（UTF-8 / UTF-16 安全解码）。"""
+        if not self.verify():
+            return jsonify({'error': 'Unauthorized'}), 401
+
+        path = request.args.get('path', None)
+        if not isinstance(path, str) or not path.strip() or '\x00' in path:
+            return jsonify({'error': '需要有效的文件路径'}), 400
+
+        abs_path = os.path.abspath(path)
+        basename = os.path.basename(abs_path)
+
+        from ..metadata import METADATA_FILENAME_TO_FMT, decode_metadata_bytes, is_metadata_filename
+        if not is_metadata_filename(basename):
+            return jsonify({'error': '仅支持预览已知漫画元数据文件'}), 400
+
+        if not os.path.isfile(abs_path):
+            return jsonify({'error': '元数据文件不存在'}), 404
+
+        try:
+            with open(abs_path, 'rb') as handle:
+                raw_bytes = handle.read(5 * 1024 * 1024)
+        except OSError as e:
+            return jsonify({'error': f'读取元数据文件失败: {e}'}), 500
+
+        fmt = METADATA_FILENAME_TO_FMT.get(basename.lower(), '')
+        text = decode_metadata_bytes(raw_bytes)
+        dir_path = os.path.dirname(abs_path).replace('\\', '/')
+        download_url = f'/download_file/{quote(basename)}?dir={quote(dir_path)}&download=1'
+        return jsonify({
+            'status': 'ok',
+            'filename': basename,
+            'format': fmt,
+            'content': text,
+            'download_url': download_url,
+        })
+
+    def api_metadata_backfill(self):
+        """API: 按目录名推断或用户提供的 JM ID 在线拉取并补写元数据文件。"""
+        if not self.verify():
+            return jsonify({'error': 'Unauthorized'}), 401
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({'error': '请求体须为 JSON 对象'}), 400
+
+        path = body.get('path')
+        if not isinstance(path, str) or not path.strip() or '\x00' in path:
+            return jsonify({'error': '需要有效的目录路径'}), 400
+
+        recursive = body.get('recursive', False)
+        if not isinstance(recursive, bool):
+            return jsonify({'error': 'recursive 须为布尔值'}), 400
+
+        dry_run = body.get('dry_run', False)
+        if not isinstance(dry_run, bool):
+            return jsonify({'error': 'dry_run 须为布尔值'}), 400
+
+        is_batch = ('recursive' in body) or ('dry_run' in body)
+
+        abs_path = os.path.abspath(path)
+        if os.path.isfile(abs_path):
+            if is_batch:
+                return jsonify({'error': '批量补全需要目录路径，不能传入单个文件'}), 400
+            abs_path = os.path.dirname(abs_path)
+        if not os.path.isdir(abs_path):
+            return jsonify({'error': '目录不存在'}), 404
+
+        jm_id = body.get('jm_id')
+        if jm_id is not None and not isinstance(jm_id, (str, int)):
+            return jsonify({'error': 'jm_id 须为字符串或数字'}), 400
+        jm_id_str = str(jm_id).strip() if jm_id is not None else None
+
+        if 'targets' in body and body['targets'] is not None:
+            targets = body['targets']
+            if isinstance(targets, str):
+                targets = [targets]
+            if not isinstance(targets, list) or not targets or not all(isinstance(t, str) for t in targets):
+                return jsonify({'error': 'targets 须为非空目标名称列表（可选: jms, comicinfo, calibre）'}), 400
+        else:
+            targets = ['jms']
+
+        default_overwrite = False if is_batch else True
+        overwrite = body.get('overwrite', default_overwrite)
+        if not isinstance(overwrite, bool):
+            return jsonify({'error': 'overwrite 须为布尔值'}), 400
+
+        from ..metadata import backfill_dir_metadata, backfill_tree_metadata
+        try:
+            if is_batch:
+                report = backfill_tree_metadata(
+                    abs_path,
+                    recursive=recursive,
+                    overwrite=overwrite,
+                    dry_run=dry_run,
+                    targets=targets,
+                    jm_option=self.jm_option,
+                    metadata_store=self.file_manager.metadata_store,
+                )
+                return jsonify({'status': 'ok', **report})
+            result = backfill_dir_metadata(
+                abs_path,
+                jm_id=jm_id_str,
+                jm_option=self.jm_option,
+                targets=targets,
+                overwrite=overwrite,
+                metadata_store=self.file_manager.metadata_store,
+            )
+            return jsonify(result)
+        except ValueError as e:
+            return jsonify({'error': str(e)}), 400
+        except FileNotFoundError as e:
+            return jsonify({'error': str(e)}), 404
+        except Exception as e:
+            return jsonify({'error': f'补全漫画信息失败: {e}'}), 500

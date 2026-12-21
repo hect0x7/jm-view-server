@@ -1,16 +1,17 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"{% if auth_enabled is defined %} data-auth-enabled="{{ '1' if auth_enabled else '0' }}"{% endif %}>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="color-scheme" content="light dark">
-  <title>收藏图片 · 看本</title>
+  <title>收藏 · 看本</title>
   <script>(function(){try{var t=localStorage.getItem('jmv-theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
   <link rel="icon" type="image/png" href="/static/icons/icon-192.png">
   <link rel="stylesheet" href="/static/css/app.css?t={{ randomArg }}">
   <link rel="stylesheet" href="/static/css/favorites.css?t={{ randomArg }}">
   <link rel="stylesheet" href="/static/css/favorites-export.css?t={{ randomArg }}">
   <script defer src="/static/js/app.js?t={{ randomArg }}"></script>
+  <script defer src="/static/js/sync.js?t={{ randomArg }}"></script>
   <script defer src="/static/js/app-shell.js?t={{ randomArg }}"></script>
   <script defer src="/static/js/favorites-export.js?t={{ randomArg }}"></script>
   <script defer src="/static/js/favorites-page.js?t={{ randomArg }}"></script>
@@ -19,18 +20,32 @@
 <div class="app">
   <aside class="sidebar"></aside>
   <main class="main">
-    <div class="topbar"><a class="btn btn-outline" href="/"><span data-favorite-icon="arrowLeft" aria-hidden="true"></span>返回文件浏览</a></div>
+    <div class="topbar">
+      <a class="btn btn-outline" href="/?home=1"><span data-favorite-icon="arrowLeft" aria-hidden="true"></span>返回文件浏览</a>
+      <div class="spacer"></div>
+      <button type="button" class="mobile-theme-toggle theme-toggle" id="mobileThemeToggle" role="switch" aria-checked="false" aria-label="切换深色模式" title="切换深色模式" onclick="toggleTheme(this)"><span class="knob" aria-hidden="true"></span></button>
+    </div>
     <div class="content favorites-content">
       <header class="favorites-head">
         <div class="favorites-title">
           <span class="favorites-feature-icon" data-favorite-icon="favoriteImages" aria-hidden="true"></span>
-          <div><h1>收藏图片</h1><p><b id="favoriteTotalCount">{{ images|length }}</b> 张收藏 · <b id="favoriteAvailableCount">{{ available_count|default(0) }}</b> 张原图可用</p></div>
+          <div><h1>收藏</h1><p><b id="favoriteDirCount">0</b> 个收藏目录 · <b id="favoriteTotalCount">{{ images|length }}</b> 张收藏图片（<b id="favoriteAvailableCount">{{ available_count|default(0) }}</b> 张可用）</p></div>
         </div>
         <div class="favorites-library-actions" role="group" aria-label="收藏库操作">
           <a class="btn btn-primary" id="readFavorites" href="/jm_view?favorites=1" title="看本收藏图" {% if not available_count %}hidden{% endif %}><span data-favorite-icon="book" aria-hidden="true"></span>阅读收藏</a>
           <button class="btn btn-outline" type="button" data-open-favorites-export title="复制或移动收藏原图" {% if not available_count %}hidden{% endif %}><span data-favorite-icon="export" aria-hidden="true"></span>导出原图</button>
         </div>
       </header>
+      <section class="favorite-dirs-section" id="favoriteDirsSection" aria-label="收藏目录">
+        <div class="favorites-section-title"><h2>收藏目录</h2><span>常用目录一键直达 · 支持多端同步</span></div>
+        <div class="favorite-dirs-empty" id="favoriteDirsEmpty">
+          <span data-favorite-icon="folderBookmark" aria-hidden="true"></span>
+          <span>还没有收藏目录。在文件浏览页点右上角书签图标即可收藏常用目录。</span>
+          <a class="btn btn-outline" href="/?home=1">去文件浏览</a>
+        </div>
+        <div class="favorite-dirs-grid" id="favoriteDirsList" hidden></div>
+      </section>
+      <div class="favorites-section-title favorites-images-heading"><h2>收藏图片</h2><span>按收藏时间排列 · 最新在前</span></div>
       <nav class="favorites-features" aria-label="使用收藏图片">
         <a href="/radio" id="openRadio" class="favorite-feature">
           <span class="favorite-feature-mark" data-favorite-icon="shuffle" aria-hidden="true"></span>
@@ -43,7 +58,6 @@
           <span data-favorite-icon="chevronRight" aria-hidden="true"></span>
         </a>
       </nav>
-      <div class="favorites-section-title"><h2>收藏记录</h2><span>按收藏时间排列 · 最新在前</span></div>
       <div class="favorites-empty" id="favoritesEmpty" {% if images %}hidden{% endif %}>
         <span data-favorite-icon="images" aria-hidden="true"></span>
         <p>{{ error|default('还没有收藏图片。阅读时长按喜欢的画面，再点「收藏图片」。') }}</p>

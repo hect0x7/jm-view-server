@@ -120,8 +120,18 @@ class TransferRoutesMixin:
             if self.jm_option is None:
                 self.jm_log_msg_queue.put('未配置option，使用默认值 (jmcomic.JmOption.default())')
                 op = jmcomic.JmOption.default()
+                op.download['metadata'] = ['jms']
             else:
-                op = self.jm_option
+                has_explicit_metadata = any(
+                    isinstance(item, dict) and item.get('plugin') == 'metadata'
+                    for grp in ('after_photo', 'after_album')
+                    for item in (self.jm_option.plugins.src_dict.get(grp) or ())
+                )
+                if self.jm_option.download.get('metadata', None) is None and not has_explicit_metadata:
+                    op = self.jm_option.copy_option()
+                    op.download['metadata'] = ['jms']
+                else:
+                    op = self.jm_option
 
             op.download_album(album_id)
         except Exception as e:

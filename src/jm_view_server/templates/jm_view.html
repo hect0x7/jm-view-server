@@ -74,20 +74,13 @@
       </svg>
     </span>
   </button>
-  <!-- 跳页浮窗 -->
-  <div class="jump-pop" id="jumpPop">
-    <select id="jumpSelect">
-      {% for image in data.images %}
-      <option value="{{ loop.index0 }}">第 {{ loop.index }} / {{ loop.length }} 页</option>
-      {% endfor %}
-    </select>
-  </div>
   <!-- 更多功能浮窗 -->
   <div class="more-pop" id="morePop">
     <div class="more-pop-head"><b>阅读设置</b><span>面板与显示</span></div>
     <button id="tHead" type="button" data-tip="顶部栏" aria-label="顶部栏开关" aria-pressed="false"></button>
     <button id="tProg" type="button" data-tip="进度条" aria-label="进度条开关" aria-pressed="true"></button>
     <button id="tEye" type="button" data-tip="护眼模式" aria-label="护眼模式" aria-pressed="false"></button>
+    <button id="tTheme" type="button" data-tip="浅色模式" aria-label="切换深浅色模式" aria-pressed="false"></button>
     <button id="tAutoNext" type="button" data-tip="自动连播" aria-label="自动连播下本" aria-pressed="false"></button>
     <button type="button" id="tFull" title="全屏阅读" data-tip="全屏阅读" aria-pressed="false"></button>
     <button id="tHelp" type="button" data-tip="快捷键帮助" aria-label="快捷键帮助">?</button>
@@ -95,7 +88,7 @@
   <div class="reader-tools-main">
     <a id="gotop" href="javascript:void(0)" data-tip="回到顶部" aria-label="回到顶部"></a>
     <a id="gobottom" href="javascript:void(0)" data-tip="跳到最后" aria-label="跳到最后"></a>
-    <a id="tJump" href="javascript:void(0)" data-tip="跳转页码" aria-label="跳转页码"></a>
+    <a id="tJump" href="javascript:void(0)" data-tip="跳转页码" aria-label="跳转页码" aria-haspopup="dialog" aria-expanded="false" aria-controls="jumpPop"></a>
     <button id="tGrid" type="button" data-tip="缩略图总览" aria-label="打开缩略图总览" aria-haspopup="dialog" aria-controls="readerGridOverlay">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <rect x="3.5" y="3.5" width="6.5" height="7" rx="1"/><rect x="14" y="3.5" width="6.5" height="7" rx="1"/>
@@ -149,6 +142,14 @@
     <a id="loadAll" href="javascript:void(0)" data-tip="加载全部" aria-label="加载全部"></a>
     {% set open_folder_label = '在访达中打开' if data.os_type == 'mac' else ('在资源管理器中打开' if data.os_type == 'windows' else '打开当前文件夹') %}
     <button id="tOpenFolder" type="button" data-tip="{{ open_folder_label }}" aria-label="{{ open_folder_label }}"></button>
+    {% if not data.cut and not data.favorites %}
+    <button id="tMeta" type="button" data-tip="漫画信息" aria-label="漫画信息" aria-haspopup="dialog" aria-controls="readerMetaOverlay">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/>
+      </svg>
+      <span class="r-tool-label">漫画信息</span>
+    </button>
+    {% endif %}
     <a href="{{ reader_back }}" data-tip="原路返回" aria-label="原路返回" data-reader-back></a>
     {% if not data.cut and not data.favorites %}<a href="https://18comic.vip/search/photos?main_tag=0&search_query={{ data.title|urlencode }}" data-tip="搜原本" aria-label="搜原本" target="_blank" rel="noopener noreferrer"></a>{% endif %}
     <button id="tMore" type="button" data-tip="阅读设置" aria-label="阅读设置" aria-expanded="false"></button>
@@ -216,6 +217,19 @@
   </section>
 </div>
 
+<div class="reader-meta-overlay" id="readerMetaOverlay" role="dialog" aria-modal="true" aria-labelledby="readerMetaTitle" aria-hidden="true" inert>
+  <section class="reader-meta-card" tabindex="-1">
+    <header class="reader-meta-head">
+      <div>
+        <div class="reader-meta-kicker">Comic Metadata</div>
+        <h2 id="readerMetaTitle">漫画信息</h2>
+      </div>
+      <button type="button" class="reader-meta-close" id="readerMetaClose" aria-label="关闭漫画信息">×</button>
+    </header>
+    <div class="reader-meta-body" id="readerMetaBody"></div>
+  </section>
+</div>
+
 <div class="reader-help-overlay" id="readerHelp" role="dialog" aria-modal="true" aria-labelledby="readerHelpTitle" aria-hidden="true">
   <div class="reader-help-card">
     <div class="reader-help-head">
@@ -247,15 +261,21 @@
   </section>
 </div>
 
+<!-- 统一跳页浮窗（底部页码胶囊与工具栏跳页共用） -->
+<div class="jmv-popover reader-page-pop jump-pop" id="jumpPop" role="dialog" aria-label="跳转页码" aria-hidden="true" inert>
+  <form class="reader-page-pop-form" id="jumpForm" novalidate>
+    <label class="reader-page-pop-label" for="jumpInput">跳至</label>
+    <input type="number" id="jumpInput" class="reader-page-pop-input" min="1" max="{{ data.images|length }}" inputmode="numeric" aria-label="输入目标页码" placeholder="页码">
+    <span class="reader-page-pop-total" id="jumpTotal">/ {{ data.images|length }}</span>
+    <button type="submit" class="reader-page-pop-go" id="jumpGoBtn">前往</button>
+  </form>
+  <div class="reader-page-pop-list" id="jumpList" role="listbox" aria-label="页码列表"></div>
+</div>
+
 <!-- 底部进度区 -->
 <div class="r-bottom" id="rBottom">
-  <span class="r-count" id="curPage">第 1 页</span>
   <div class="r-track" id="track"><div class="r-fill" id="fill"></div></div>
-  <select class="r-jump" id="pageselect">
-    {% for image in data.images %}
-    <option value="{{ loop.index0 }}">{{ loop.index }}/{{ loop.length }}</option>
-    {% endfor %}
-  </select>
+  <button type="button" class="r-page-pill" id="curPage" aria-haspopup="dialog" aria-expanded="false" aria-controls="jumpPop" aria-label="跳转页码" title="点击跳转页码"><span class="r-page-pill-text">1 / {{ data.images|length }}</span><svg class="r-page-pill-caret" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
 </div>
 
 <script src="/static/js/app.js?t={{ randomArg }}"></script>
@@ -271,7 +291,10 @@
   'cutMissing': data.cut_missing|default(0),
   'nextDirPath': data.next_dir_path,
   'openFromDir': data.openFromDir,
-  'favorites': data.favorites|default(false)
+  'favorites': data.favorites|default(false),
+  'dirImageCount': data.dir_image_count|default(0),
+  'metadata': data.metadata|default(None),
+  'inferredJmId': data.inferred_jm_id|default('')
 } | tojson }}</script>
 <script src="/static/js/reader-core.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-preferences.js?t={{ randomArg }}"></script>
@@ -282,6 +305,7 @@
 <script src="/static/js/reader-proof.js?t={{ randomArg }}" defer></script>
 {% endif %}
 <script src="/static/js/reader-image-actions.js?t={{ randomArg }}"></script>
+<script src="/static/js/reader-metadata.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-controls.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-favorites.js?t={{ randomArg }}"></script>
 </body>

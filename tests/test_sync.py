@@ -69,35 +69,78 @@ def test_saved_disabled_policy_and_scopes_survive_new_defaults(tmp_path):
 def test_patch_round_trip_and_filtering(server, tmp_path):
     client = server.app.test_client()
     enable(client, readerMode=True)
-    a = change(tmp_path)
+    lib_dir = tmp_path / 'library'
+    a = change(lib_dir)
     mode = {'key': 'preference:readerMode', 'value': 'double', 'base_revision': 0}
     result = post(client, a, mode)
     assert result.status_code == 200
     revision = result.json['revision']
-    key = f'progress:{canonical_path(str(tmp_path))}'
-    assert result.json['entries'][key]['value']['image'] == canonical_path(str(tmp_path / 'page.png'))
+    key = f'progress:{canonical_path(str(lib_dir))}'
+    assert result.json['entries'][key]['value']['image'] == canonical_path(str(lib_dir / 'page.png'))
     assert client.get('/api/sync/state').json == result.json
-    assert post(client, change(tmp_path, revision, {'image': str(tmp_path / 'next.png')})).status_code == 200
+    assert post(client, change(lib_dir, revision, {'image': str(lib_dir / 'next.png')})).status_code == 200
     enable(client, readerMode=False)
     assert 'preference:readerMode' not in client.get('/api/sync/state').json['entries']
     enable(client, readerMode=True)
     assert client.get('/api/sync/state').json['entries']['preference:readerMode']['value'] == 'double'
 
 
+def test_sync_state_filters_paths_outside_root_dir(server, tmp_path):
+    client = server.app.test_client()
+    enable(client, readerMode=True)
+    in_root = tmp_path / 'library' / 'book_a'
+    in_root.mkdir(parents=True)
+    outside = tmp_path / 'other_private_shelf' / 'secret_book'
+    outside.mkdir(parents=True)
+
+    res = post(
+        client,
+        change(in_root),
+        change(outside),
+        change(outside, kind='bookmark', value={'path': str(outside), 'timestamp': '2026-01-01T00:00:00Z'}),
+        {'key': 'preference:readerMode', 'value': 'single', 'base_revision': 0},
+    )
+    assert res.status_code == 200
+    in_key = f'progress:{canonical_path(str(in_root))}'
+    out_prog_key = f'progress:{canonical_path(str(outside))}'
+    out_bm_key = f'bookmark:{canonical_path(str(outside))}'
+
+    # Both POST response and subsequent GET must omit paths outside ROOT_DIR
+    for payload in (res.json, client.get('/api/sync/state').json):
+        entries = payload['entries']
+        assert in_key in entries
+        assert 'preference:readerMode' in entries
+        assert out_prog_key not in entries
+        assert out_bm_key not in entries
+
+    # Out-of-root entries must NOT be persisted to disk either (prevents next-edit 409 conflicts)
+    saved = json.loads(server.sync_manager.data_file.read_text(encoding='utf-8'))
+    assert out_prog_key not in saved['entries']
+    assert out_bm_key not in saved['entries']
+    rev_before = saved['revision']
+
+    # Repeated out-of-root-only POST succeeds without bumping revision or causing 409
+    retry = post(client, change(outside))
+    assert retry.status_code == 200
+    assert retry.json['revision'] == rev_before
+    assert out_prog_key not in retry.json['entries']
+
+
 def test_conflict_is_atomic_and_tombstones_prevent_resurrection(server, tmp_path):
     client = server.app.test_client()
     enable(client)
-    result = post(client, change(tmp_path)).json
+    lib_dir = tmp_path / 'library'
+    result = post(client, change(lib_dir)).json
     current = result['revision']
     before = server.sync_manager.data_file.read_bytes()
-    conflict = post(client, change(tmp_path), change(tmp_path / 'other'))
+    conflict = post(client, change(lib_dir), change(lib_dir / 'other'))
     assert conflict.status_code == 409 and conflict.json['conflicts'][0]['revision'] == current
     assert server.sync_manager.data_file.read_bytes() == before
-    deleted = post(client, {'key': f'progress:{tmp_path}', 'value': None, 'base_revision': current})
+    deleted = post(client, {'key': f'progress:{lib_dir}', 'value': None, 'base_revision': current})
     assert deleted.status_code == 200
-    key = f'progress:{canonical_path(str(tmp_path))}'
+    key = f'progress:{canonical_path(str(lib_dir))}'
     assert deleted.json['entries'][key]['value'] is None
-    assert post(client, change(tmp_path)).status_code == 409
+    assert post(client, change(lib_dir)).status_code == 409
 
 
 def test_config_revision_conflict(server):
@@ -135,13 +178,17 @@ def test_duplicate_canonical_keys_and_limits(server, tmp_path):
 def test_bookmarks_sequence_and_preferences(server, tmp_path):
     client = server.app.test_client()
     enable(client, doubleWidthScale=True, eyeCare=True)
-    bookmark = change(tmp_path, kind='bookmark', value={'path': str(tmp_path), 'timestamp': '2026-01-01T00:00:00Z'})
-    sequence = change(tmp_path, kind='sequence', value={'items': [
-        {'type': 'page', 'path': str(tmp_path / 'page.png')}, {'type': 'blank', 'id': 'blank-1'}]})
-    assert post(client, bookmark, sequence,
+    lib_dir = tmp_path / 'library' / 'MixedCase' / '[JM422866] Book'
+    bookmark = change(lib_dir, kind='bookmark', value={'path': str(lib_dir), 'timestamp': '2026-01-01T00:00:00Z'})
+    sequence = change(lib_dir, kind='sequence', value={'items': [
+        {'type': 'page', 'path': str(lib_dir / 'page.png')}, {'type': 'blank', 'id': 'blank-1'}]})
+    resp = post(client, bookmark, sequence,
                 {'key': 'preference:doubleWidthScale', 'value': 98, 'base_revision': 0},
-                {'key': 'preference:eyeCare', 'value': True, 'base_revision': 0}).status_code == 200
-    invalid = change(tmp_path / 'invalid', kind='sequence', value={'items': [
+                {'key': 'preference:eyeCare', 'value': True, 'base_revision': 0})
+    assert resp.status_code == 200
+    bm_entry = resp.json['entries'][f'bookmark:{canonical_path(str(lib_dir))}']['value']
+    assert 'MixedCase/[JM422866] Book' in bm_entry['path']
+    invalid = change(lib_dir / 'invalid', kind='sequence', value={'items': [
         {'type': 'blank', 'id': 'same'}, {'type': 'blank', 'id': 'same'}]})
     assert post(client, invalid).status_code == 400
 
@@ -159,13 +206,14 @@ def test_corrupt_file_preserved(server, content):
 def test_write_failure_keeps_previous_state_and_cleans_temporary_file(server, monkeypatch, tmp_path):
     client = server.app.test_client()
     enable(client)
+    lib_dir = tmp_path / 'library'
     original = server.sync_manager.data_file.read_bytes()
     before = set(server.sync_manager.data_file.parent.iterdir())
 
     def fail(*args):
         raise OSError('simulated failure')
     monkeypatch.setattr('jm_view_server.sync.os.replace', fail)
-    assert post(client, change(tmp_path)).status_code == 500
+    assert post(client, change(lib_dir)).status_code == 500
     assert client.put('/api/sync/config', json={'enabled': False}).status_code == 500
     assert server.sync_manager.data_file.read_bytes() == original
     assert set(server.sync_manager.data_file.parent.iterdir()) == before
@@ -183,9 +231,10 @@ def test_saved_data_revision_validation(server):
 def test_reading_updates_do_not_conflict_with_policy_editor(server, tmp_path):
     client = server.app.test_client()
     config = enable(client)
+    lib_dir = tmp_path / 'library'
     base = 0
     for i in range(3):
-        result = post(client, change(tmp_path, base, {'image': str(tmp_path / f'{i}.png')}))
+        result = post(client, change(lib_dir, base, {'image': str(lib_dir / f'{i}.png')}))
         assert result.status_code == 200
         base = result.json['revision']
     assert client.get('/api/sync/config').json['revision'] == config['revision']
@@ -204,8 +253,9 @@ def test_reading_updates_do_not_conflict_with_policy_editor(server, tmp_path):
 def make_legacy_sync_file(server, tmp_path):
     client = server.app.test_client()
     enable(client)
-    assert post(client, change(tmp_path)).status_code == 200
-    post(client, {'key': f'progress:{tmp_path / "deleted"}', 'value': None, 'base_revision': 0})
+    lib_dir = tmp_path / 'library'
+    assert post(client, change(lib_dir)).status_code == 200
+    post(client, {'key': f'progress:{lib_dir / "deleted"}', 'value': None, 'base_revision': 0})
     data = json.loads(server.sync_manager.data_file.read_text(encoding='utf-8'))
     data.pop('config_revision')
     server.sync_manager.data_file.write_text(json.dumps(data), encoding='utf-8')

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" class="settings-page-root">
+<html lang="zh-CN" class="settings-page-root"{% if auth_enabled is defined %} data-auth-enabled="{{ '1' if auth_enabled else '0' }}"{% endif %}>
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
@@ -28,6 +28,7 @@
       <span class="settings-top-title">设置</span>
       <div class="spacer"></div>
       <span class="settings-local-badge">设备设置 · 按需同步记忆</span>
+      <button type="button" class="mobile-theme-toggle theme-toggle" id="mobileThemeToggle" role="switch" aria-checked="false" aria-label="切换深色模式" title="切换深色模式" onclick="toggleTheme(this)"><span class="knob" aria-hidden="true"></span></button>
     </div>
 
     <div class="content settings-content">
@@ -58,13 +59,13 @@
               <p>主题色和背景会立即应用到当前页面。</p>
             </div>
             <div class="settings-card-grid">
-              <div class="settings-card">
-                <label class="settings-label" for="themeSelect"><span class="settings-icon" data-settings-icon="sun" aria-hidden="true"></span>颜色模式</label>
-                <select id="themeSelect" class="settings-select">
-                  <option value="system">跟随系统</option>
-                  <option value="light">浅色</option>
-                  <option value="dark">深色</option>
-                </select>
+              <div class="settings-card settings-card-wide">
+                <div class="settings-label" id="themeSegmentLabel"><span class="settings-icon" data-settings-icon="sun" aria-hidden="true"></span>颜色模式</div>
+                <div class="settings-segment settings-segment-three" id="themeSegment" role="radiogroup" aria-labelledby="themeSegmentLabel" style="max-width:380px">
+                  <button type="button" role="radio" data-value="system" aria-checked="false">跟随系统</button>
+                  <button type="button" role="radio" data-value="light" aria-checked="false"><span class="settings-icon" data-settings-icon="sun" aria-hidden="true"></span>浅色</button>
+                  <button type="button" role="radio" data-value="dark" aria-checked="false"><span class="settings-icon" data-settings-icon="moon" aria-hidden="true"></span>深色</button>
+                </div>
               </div>
               <div class="settings-card settings-card-wide">
                 <div class="settings-label"><span class="settings-icon" data-settings-icon="palette" aria-hidden="true"></span>主题色</div>

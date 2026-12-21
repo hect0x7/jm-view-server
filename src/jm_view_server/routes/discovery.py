@@ -9,6 +9,7 @@ from urllib.parse import urlencode
 from flask import jsonify, redirect, render_template, request
 
 from ..files import FileManager
+from ..metadata import summarize_metadata
 
 
 _SCAN_SLOTS = threading.BoundedSemaphore(2)
@@ -176,6 +177,30 @@ class DiscoveryRoutesMixin:
             query['later'] = '1'
         return redirect('/?' + urlencode(query))
 
+    def _enrich_blindbox_album(self, album):
+        """若目录存在漫画元数据，则补充正式书名、作者、标签与编号，兼容无元数据目录。"""
+        if not isinstance(album, dict) or not album.get('path'):
+            return album
+        raw_meta = self.file_manager.metadata_store.read_dir_metadata(album['path'])
+        if not raw_meta:
+            return album
+        summary = summarize_metadata(
+            raw_meta,
+            dirname=album.get('title', ''),
+            local_image_count=album.get('count', 0),
+        )
+        if not summary:
+            return album
+        album['display_title'] = summary['display_title']
+        if summary.get('name'):
+            album['album_title'] = summary['name']
+        album['authors'] = summary['authors']
+        album['tags'] = summary['tags']
+        album['album_id'] = summary['album_id']
+        if summary.get('stats_label'):
+            album['stats_label'] = summary['stats_label']
+        return album
+
     def api_blindbox(self):
         if not self.verify():
             return _reply({'error': '请先登录'}, 401)
@@ -206,8 +231,11 @@ class DiscoveryRoutesMixin:
                     return _reply({'error': '本书文件过多或读取超时，请稍后重试'}, 503)
                 if not result['albums']:
                     return _reply({'error': '本书没有可试读的图片，请换一本'}, 404)
-                return _reply(result['albums'][0])
-            return _reply(_sample_albums(path))
+                return _reply(self._enrich_blindbox_album(result['albums'][0]))
+            result = _sample_albums(path)
+            for album in result.get('albums', []):
+                self._enrich_blindbox_album(album)
+            return _reply(result)
         except OSError:
             return _reply({'error': '无法读取目录，请检查访问权限'}, 403)
         finally:

@@ -4,7 +4,7 @@ let currentSort = { column: 'date', direction: 'desc' };
 
 function parseSize(sizeStr) {
     sizeStr = (sizeStr || '').trim();
-    if (sizeStr === '<DIR>') return -1;
+    if (sizeStr === '<DIR>' || sizeStr === '文件夹') return -1;
     const units = ['B', 'KB', 'MB', 'GB', 'TB'];
     const parts = sizeStr.split(' ');
     if (parts.length < 2) return 0;
@@ -30,13 +30,93 @@ function getFolderSortPreference(path) {
     }
 }
 
-function saveFolderSortPreference(path, sortPref) {
+function getDefaultSort() {
+    if (window.browserConfig && window.browserConfig.defaultSortField && window.browserConfig.defaultSortDir) {
+        return {
+            column: window.browserConfig.defaultSortField,
+            direction: window.browserConfig.defaultSortDir
+        };
+    }
+    try {
+        const cfgEl = document.getElementById('browserConfig');
+        if (cfgEl) {
+            const parsed = JSON.parse(cfgEl.textContent || '{}');
+            if (parsed.defaultSortField && parsed.defaultSortDir) {
+                return { column: parsed.defaultSortField, direction: parsed.defaultSortDir };
+            }
+        }
+    } catch (e) {}
+    return { column: 'date', direction: 'desc' };
+}
+
+const SORT_LABELS = {
+    'name:asc': '名称 ↑',
+    'name:desc': '名称 ↓',
+    'date:desc': '日期 ↓',
+    'date:asc': '日期 ↑',
+    'size:desc': '大小 ↓',
+    'size:asc': '大小 ↑',
+};
+
+function syncSortSelectUI(col, direction) {
+    const val = col + ':' + direction;
+    const btn = document.getElementById('sortMenuBtn');
+    const label = document.getElementById('sortMenuLabel');
+    const panel = document.getElementById('sortMenuPanel');
+    if (btn) btn.dataset.sortValue = val;
+    if (label) label.textContent = SORT_LABELS[val] || '日期 ↓';
+    if (panel) {
+        panel.querySelectorAll('[data-sort-value]').forEach(item => {
+            item.setAttribute('aria-checked', item.dataset.sortValue === val ? 'true' : 'false');
+        });
+    }
+}
+
+function closeSortMenu(restoreFocus) {
+    const btn = document.getElementById('sortMenuBtn');
+    const panel = document.getElementById('sortMenuPanel');
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    if (btn) {
+        btn.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) btn.focus({ preventScroll: true });
+    }
+}
+
+function openSortMenu(focusMode) {
+    const btn = document.getElementById('sortMenuBtn');
+    const panel = document.getElementById('sortMenuPanel');
+    if (!btn || !panel) return;
+    if (typeof window.closeOtherBrowserMenus === 'function') {
+        window.closeOtherBrowserMenus('sort');
+    }
+    panel.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    const items = Array.from(panel.querySelectorAll('[data-sort-value]'));
+    if (!items.length || !focusMode) return;
+    let target = items.find(el => el.getAttribute('aria-checked') === 'true') || items[0];
+    if (focusMode === 'first') target = items[0];
+    else if (focusMode === 'last') target = items[items.length - 1];
+    target.focus({ preventScroll: true });
+}
+
+window.syncSortSelectUI = syncSortSelectUI;
+window.closeSortMenu = closeSortMenu;
+window.openSortMenu = openSortMenu;
+window.getFolderSortPreference = getFolderSortPreference;
+window.saveFolderSortPreference = saveFolderSortPreference;
+window.getCurrentSort = function () {
+    return { column: currentSort.column, direction: currentSort.direction };
+};
+
+function saveFolderSortPreference(path, sortPref, defaultOverride) {
     const key = getNormalizedFolderKey(path);
     if (!key) return;
+    const def = defaultOverride || getDefaultSort();
     try {
         const map = JSON.parse(localStorage.getItem(FOLDER_SORT_KEY) || '{}');
-        if (!sortPref || (sortPref.column === 'date' && sortPref.direction === 'desc')) {
-            // 默认的时间倒排无需额外记录，清理以节省空间
+        if (!sortPref || (sortPref.column === def.column && sortPref.direction === def.direction)) {
+            // 与目录默认排序一致时清理，节省存储空间
             delete map[key];
         } else {
             map[key] = { column: sortPref.column, direction: sortPref.direction };
@@ -51,13 +131,14 @@ function applySort(col, direction, savePref) {
     currentSort.column = col;
     currentSort.direction = direction;
 
-    // 1. 同步表头高亮图标
+    // 1. 同步表头高亮图标与通用排序选择器
     document.querySelectorAll('.header-col').forEach(el => {
         el.classList.remove('asc', 'desc');
         if (el.dataset.sort === col) {
             el.classList.add(direction);
         }
     });
+    syncSortSelectUI(col, direction);
 
     const comparator = (a, b) => {
         // 文件夹始终置顶
@@ -67,8 +148,8 @@ function applySort(col, direction, savePref) {
         if (!isDirA && isDirB) return 1;
 
         if (col === 'name') {
-            const nameA = (a.querySelector('.file-name-col') || a.querySelector('.name') || {}).innerText || '';
-            const nameB = (b.querySelector('.file-name-col') || b.querySelector('.name') || {}).innerText || '';
+            const nameA = a.dataset.name || (a.querySelector('.file-link') || a.querySelector('.file-name-col') || a.querySelector('.name') || {}).innerText || '';
+            const nameB = b.dataset.name || (b.querySelector('.file-link') || b.querySelector('.file-name-col') || b.querySelector('.name') || {}).innerText || '';
             const cmp = nameA.trim().localeCompare(nameB.trim(), undefined, { numeric: true, sensitivity: 'base' });
             return direction === 'asc' ? cmp : -cmp;
         }
@@ -77,13 +158,13 @@ function applySort(col, direction, savePref) {
         if (col === 'size') {
             const sizeElA = a.querySelector('.size-col');
             const sizeElB = b.querySelector('.size-col');
-            valA = parseSize(sizeElA ? sizeElA.innerText : '');
-            valB = parseSize(sizeElB ? sizeElB.innerText : '');
+            valA = parseSize(sizeElA ? (sizeElA.dataset.rawSize || sizeElA.textContent) : '');
+            valB = parseSize(sizeElB ? (sizeElB.dataset.rawSize || sizeElB.textContent) : '');
         } else if (col === 'date') {
             const dateElA = a.querySelector('.date-col');
             const dateElB = b.querySelector('.date-col');
-            const tA = (dateElA ? dateElA.innerText.trim() : '').replace(' ', 'T');
-            const tB = (dateElB ? dateElB.innerText.trim() : '').replace(' ', 'T');
+            const tA = (dateElA ? (dateElA.dataset.rawDate || dateElA.textContent.trim()) : '').replace(' ', 'T');
+            const tB = (dateElB ? (dateElB.dataset.rawDate || dateElB.textContent.trim()) : '').replace(' ', 'T');
             valA = new Date(tA).getTime();
             valB = new Date(tB).getTime();
             if (isNaN(valA)) valA = 0;
@@ -111,13 +192,106 @@ function applySort(col, direction, savePref) {
         cards.forEach(card => gridView.appendChild(card));
     }
 
-    // 4. 单文件夹偏好记忆
+    // 4. 分栏视图联动排序
+    if (window.JmvColumnView && window.JmvColumnView.isActive() && typeof window.JmvColumnView.setSort === 'function') {
+        window.JmvColumnView.setSort(col, direction, Boolean(savePref));
+        return;
+    }
+
+    // 5. 单文件夹偏好记忆
     if (savePref) {
         const curPath = getCurPath();
         if (curPath) {
             saveFolderSortPreference(curPath, currentSort);
         }
     }
+}
+
+function tokenizeFileQuery(query) {
+    const src = String(query || '').trim();
+    if (!src) return [];
+    const tokens = [];
+    let current = '';
+    let inQuotes = false;
+    for (let i = 0; i < src.length; i++) {
+        const ch = src[i];
+        if (ch === '\\' && inQuotes && i + 1 < src.length) {
+            current += ch + src[++i];
+            continue;
+        }
+        if (ch === '"') {
+            inQuotes = !inQuotes;
+            current += ch;
+            continue;
+        }
+        if (!inQuotes && /\s/.test(ch)) {
+            if (current) {
+                tokens.push(current);
+                current = '';
+            }
+            continue;
+        }
+        current += ch;
+    }
+    if (current) tokens.push(current);
+    return tokens;
+}
+
+function unquoteFilterValue(raw) {
+    let s = String(raw || '').trim();
+    if (s.length >= 2 && s.charAt(0) === '"' && s.charAt(s.length - 1) === '"') {
+        s = s.slice(1, -1).replace(/\\(["\\])/g, '$1');
+    } else if (s.length >= 1 && s.charAt(0) === '"') {
+        s = s.slice(1).replace(/\\(["\\])/g, '$1');
+    }
+    return s;
+}
+
+function parseFileQueryToken(token) {
+    const raw = String(token || '').trim();
+    const prefixMap = {
+        author: 'author', '作者': 'author',
+        tag: 'tag', '标签': 'tag',
+        id: 'id', '编号': 'id'
+    };
+    const match = /^(author|tag|id|作者|标签|编号)[:：](.*)$/i.exec(raw);
+    if (!match) {
+        const val = unquoteFilterValue(raw).toLowerCase();
+        return { kind: '', value: val, canonical: 'text:' + val };
+    }
+    const kind = prefixMap[match[1].toLowerCase()] || '';
+    let val = unquoteFilterValue(match[2]).toLowerCase();
+    if (kind === 'id') val = val.replace(/^jm/, '');
+    return { kind: kind, value: val, canonical: (kind ? kind + ':' : 'text:') + val };
+}
+
+function formatFilterToken(kind, val) {
+    const cleanVal = String(val || '').trim();
+    if (!cleanVal) return '';
+    const prefix = kind === 'author' ? '作者:' : (kind === 'tag' ? '标签:' : (kind === 'id' ? '编号:' : ''));
+    if (/[\s"\\]/.test(cleanVal)) {
+        return prefix + '"' + cleanVal.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+    }
+    return prefix + cleanVal;
+}
+
+window.tokenizeFileQuery = tokenizeFileQuery;
+window.parseFileQueryToken = parseFileQueryToken;
+window.formatFilterToken = formatFilterToken;
+
+function matchesFileQuery(query, name, title, authors, tags, id) {
+    if (!query) return true;
+    const fields = {
+        author: (authors || '').toLowerCase(),
+        tag: (tags || '').toLowerCase(),
+        id: (id || '').toLowerCase()
+    };
+    const all = [name, title, authors, tags, id, id && 'jm' + id].join(' ').toLowerCase();
+    return tokenizeFileQuery(query).every(function (token) {
+        const parsed = parseFileQueryToken(token);
+        if (!parsed.kind) return all.includes(parsed.value);
+        return fields[parsed.kind].includes(parsed.value);
+    });
 }
 
 function sortTable(col) {
@@ -132,16 +306,81 @@ function sortTable(col) {
 
 function initFolderSort() {
     const curPath = getCurPath();
+    const defaultSort = getDefaultSort();
     const pref = getFolderSortPreference(curPath);
-    if (pref && pref.column && pref.direction) {
-        if (pref.column !== 'date' || pref.direction !== 'desc') {
-            applySort(pref.column, pref.direction, false);
-            return;
-        }
+    const target = (pref && pref.column && pref.direction) ? pref : defaultSort;
+    applySort(target.column, target.direction, false);
+
+    const sortBtn = document.getElementById('sortMenuBtn');
+    const sortPanel = document.getElementById('sortMenuPanel');
+    if (sortBtn && sortPanel && !sortBtn.dataset.sortBound) {
+        sortBtn.dataset.sortBound = '1';
+        const getMenuItems = () => Array.from(sortPanel.querySelectorAll('[data-sort-value]'));
+        const selectItem = (item, restoreFocus) => {
+            const parts = String((item && item.dataset.sortValue) || '').split(':');
+            if (parts.length === 2 && parts[0] && parts[1]) {
+                applySort(parts[0], parts[1], true);
+            }
+            closeSortMenu(restoreFocus);
+        };
+
+        sortBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            if (sortPanel.hidden) openSortMenu(false);
+            else closeSortMenu(false);
+        });
+
+        sortBtn.addEventListener('keydown', function (e) {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                openSortMenu(sortPanel.hidden ? 'checked' : 'first');
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                openSortMenu('last');
+            } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                if (sortPanel.hidden) openSortMenu('checked');
+                else closeSortMenu(true);
+            } else if (e.key === 'Escape') {
+                closeSortMenu(true);
+            }
+        });
+
+        sortPanel.addEventListener('click', function (e) {
+            const item = e.target.closest('[data-sort-value]');
+            if (!item) return;
+            e.stopPropagation();
+            selectItem(item, false);
+        });
+
+        sortPanel.addEventListener('keydown', function (e) {
+            const items = getMenuItems();
+            if (!items.length) return;
+            const idx = items.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                items[(idx + 1) % items.length].focus({ preventScroll: true });
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                items[idx <= 0 ? items.length - 1 : idx - 1].focus({ preventScroll: true });
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                items[0].focus({ preventScroll: true });
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                items[items.length - 1].focus({ preventScroll: true });
+            } else if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                const focused = idx >= 0 ? items[idx] : items[0];
+                selectItem(focused, true);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                closeSortMenu(true);
+            } else if (e.key === 'Tab') {
+                closeSortMenu(false);
+            }
+        });
     }
-    // 默认保持修改时间倒序
-    currentSort.column = 'date';
-    currentSort.direction = 'desc';
 }
 
 function openJmView(filename, _fileType) {
@@ -249,9 +488,13 @@ window.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    // 仅桌面精确指针启用悬停预览，避免触屏误触闪烁。
-    const canHoverPreview = !window.matchMedia || window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    const previewImages = canHoverPreview ? document.querySelectorAll('.preview-img') : [];
+    // 仅桌面宽屏精确指针启用悬停预览，移动端 (<=860px) 封面点击交由行点击进入目录。
+    const isDesktopHoverPreview = () => (
+        !window.matchMedia ||
+        (window.matchMedia('(hover: hover) and (pointer: fine)').matches &&
+         window.matchMedia('(min-width: 861px)').matches)
+    );
+    const previewImages = document.querySelectorAll('.preview-img');
 
     function applyDynamicOrigin(img) {
         const rect = img.parentElement.getBoundingClientRect();
@@ -273,6 +516,7 @@ window.addEventListener('DOMContentLoaded', function () {
 
     previewImages.forEach(img => {
         img.addEventListener('click', function (e) {
+            if (!isDesktopHoverPreview()) return;
             e.stopPropagation();
             if (this.classList.contains('expanded')) {
                 this.classList.remove('expanded');
@@ -285,6 +529,7 @@ window.addEventListener('DOMContentLoaded', function () {
         });
 
         img.addEventListener('mouseenter', function () {
+            if (!isDesktopHoverPreview()) return;
             if (this.dataset.forceClose !== 'true') {
                 applyDynamicOrigin(this);
                 this.classList.add('expanded');
@@ -401,8 +646,16 @@ function saveBookmarks(bookmarks) {
     }
 }
 
+function normalizeDisplayBookmarkPath(raw) {
+    const value = String(raw || '').replace(/\\/g, '/').trim();
+    if (/^[a-z]:\/+$/i.test(value)) return value.slice(0, 3);
+    if (/^\/+$/.test(value)) return '/';
+    return value.replace(/\/+$/, '');
+}
+
 function addCurrentBookmark() {
-    const path = getCurPath();
+    const rawPath = getCurPath();
+    const path = normalizeDisplayBookmarkPath(rawPath);
     if (!path) return;
 
     const bookmarks = getBookmarks();

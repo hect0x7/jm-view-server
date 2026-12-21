@@ -17,7 +17,8 @@
         operationTrigger: null,
         operationsVisible: true,
         batchMode: false,
-        focusAfterHistory: false
+        focusAfterHistory: false,
+        sortOverrides: {}
     };
 
     function elements() {
@@ -27,8 +28,76 @@
             live: document.getElementById('columnLive'),
             back: document.getElementById('columnBack'),
             location: document.getElementById('columnLocation'),
+            metaStrip: document.getElementById('columnMetaStrip'),
             filter: document.getElementById('fileFilter')
         };
+    }
+
+    function compactLocationLabel(path) {
+        var normPath = displayPath(path);
+        var normRoot = displayPath(state.rootPath);
+        if (!normPath) return '';
+        if (normRoot && samePath(normPath, normRoot)) {
+            return basename(normPath);
+        }
+        if (normRoot && normalized(normPath).indexOf(normalized(normRoot) + '/') === 0) {
+            var rel = normPath.slice(normRoot.length).replace(/^\/+/, '');
+            if (rel) return rel.split('/').join(' / ');
+        }
+        return basename(normPath);
+    }
+
+    function parseColumnSize(sizeStr) {
+        var s = String(sizeStr || '').trim();
+        if (s === '<DIR>' || s === '文件夹') return -1;
+        var units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        var parts = s.split(/\s+/);
+        if (parts.length < 2) return 0;
+        var val = parseFloat(parts[0]);
+        var power = units.indexOf(parts[1].toUpperCase());
+        return power > -1 && !isNaN(val) ? val * Math.pow(1024, power) : 0;
+    }
+
+    function effectiveSortFor(path, entry) {
+        var key = normalized(path);
+        if (state.sortOverrides[key]) return state.sortOverrides[key];
+        if (typeof window.getFolderSortPreference === 'function') {
+            var pref = window.getFolderSortPreference(path);
+            if (pref && pref.column && pref.direction) return pref;
+        }
+        return {
+            column: (entry && entry.defaultSortField) || 'date',
+            direction: (entry && entry.defaultSortDir) || 'desc'
+        };
+    }
+
+    function sortColumnFiles(files, sort) {
+        if (!Array.isArray(files) || files.length <= 1) return files.slice();
+        var col = (sort && sort.column) || 'date';
+        var dir = (sort && sort.direction) || 'desc';
+        return files.slice().sort(function (a, b) {
+            var isDirA = a.type === 'dir';
+            var isDirB = b.type === 'dir';
+            if (isDirA && !isDirB) return -1;
+            if (!isDirA && isDirB) return 1;
+            if (col === 'name') {
+                var cmp = String(a.name || '').trim().localeCompare(String(b.name || '').trim(), undefined, { numeric: true, sensitivity: 'base' });
+                return dir === 'asc' ? cmp : -cmp;
+            }
+            var valA = 0, valB = 0;
+            if (col === 'size') {
+                valA = parseColumnSize(a.size);
+                valB = parseColumnSize(b.size);
+            } else if (col === 'date') {
+                valA = new Date(String(a.ctime || '').trim().replace(' ', 'T')).getTime();
+                valB = new Date(String(b.ctime || '').trim().replace(' ', 'T')).getTime();
+                if (isNaN(valA)) valA = 0;
+                if (isNaN(valB)) valB = 0;
+            }
+            if (valA < valB) return dir === 'asc' ? -1 : 1;
+            if (valA > valB) return dir === 'asc' ? 1 : -1;
+            return 0;
+        });
     }
 
     function basename(path) {
@@ -130,7 +199,10 @@
             current.textContent = String(path || '').replace(/^[\\/]+|[\\/]+$/g, '');
         }
         var controls = elements();
-        if (controls.location) controls.location.textContent = path;
+        if (controls.location) {
+            controls.location.textContent = compactLocationLabel(path);
+            controls.location.title = path || '';
+        }
         if (controls.back) controls.back.disabled = state.trail.length <= 1;
         document.querySelectorAll('[data-jmv-upload-link]').forEach(function (uploadLink) {
             uploadLink.href = '/upload_file?path=' + encodeURIComponent(path);
@@ -152,9 +224,10 @@
         window.setTimeout(function () { live.textContent = message; }, 20);
     }
 
-    function updateHistory(replace) {
+    function updateHistory(replace, options) {
         var activePath = getActivePath();
         if (!activePath) return;
+        options = options || {};
         var snapshot = {
             jmvColumn: true,
             trail: state.trail.slice(),
@@ -164,6 +237,13 @@
         };
         var url = new URL(window.location.href);
         url.searchParams.set('path', activePath);
+        if (!options.preserveQuery) {
+            url.searchParams.delete('home');
+            var filterInput = elements().filter;
+            var filterVal = filterInput ? filterInput.value.trim() : '';
+            if (filterVal) url.searchParams.set('q', filterVal);
+            else url.searchParams.delete('q');
+        }
         if (replace) window.history.replaceState(snapshot, '', url.toString());
         else window.history.pushState(snapshot, '', url.toString());
     }
@@ -187,7 +267,10 @@
         if (cached && cached.status === 'ready') return Promise.resolve(cached);
         if (cached && cached.promise) return cached.promise;
 
-        var entry = { status: 'loading', files: [], error: '', promise: null };
+        var entry = {
+            status: 'loading', files: [], meta: null, canJmView: false, dirImageCount: 0,
+            defaultSortField: 'date', defaultSortDir: 'desc', error: '', promise: null
+        };
         state.cache[path] = entry;
         entry.promise = fetch('/api/list_files?path=' + encodeURIComponent(path), {
             headers: { 'Accept': 'application/json' }
@@ -197,6 +280,11 @@
         }).then(function (data) {
             entry.status = 'ready';
             entry.files = Array.isArray(data.files) ? data.files : [];
+            entry.meta = data.currentMeta || null;
+            entry.canJmView = Boolean(data.currentCanJmView);
+            entry.dirImageCount = Number(data.currentDirImageCount) || 0;
+            entry.defaultSortField = data.default_sort_field || 'date';
+            entry.defaultSortDir = data.default_sort_dir || 'desc';
             entry.error = '';
             entry.promise = null;
             return entry;
@@ -305,8 +393,13 @@
         if (target) target.focus({ preventScroll: true });
     }
 
-    function openFile(file) {
-        if (file && file.href) window.location.href = file.href;
+    function openFile(file, opener) {
+        if (!file) return;
+        if (file.type !== 'dir' && typeof window.isMetadataFilename === 'function' && window.isMetadataFilename(file.name) && typeof window.openMetadataPreview === 'function') {
+            window.openMetadataPreview(itemPath(file), file.name, opener);
+            return;
+        }
+        if (file.href) window.location.href = file.href;
     }
 
     function closeOperationMenu(returnFocus) {
@@ -353,12 +446,21 @@
         if (file.type === 'dir' && !file.link_broken) {
             addOperation(menu, '进入文件夹', function () { navigateInto(path, file); });
         } else if (file.type !== 'dir') {
-            addOperation(menu, '下载文件', function () { openFile(file); });
+            if (typeof window.isMetadataFilename === 'function' && window.isMetadataFilename(file.name) && typeof window.openMetadataPreview === 'function') {
+                addOperation(menu, '查看元数据', function () { window.openMetadataPreview(itemPath(file), file.name, trigger); });
+            }
+            addOperation(menu, '下载文件', function () { if (file.href) window.location.href = file.href; });
         }
         if (file.jm_view && (file.type === 'dir' || isImageName(file.name))) {
             addOperation(menu, '看本', function () { openJmView(encodeURIComponent(itemPath(file)), file.type); });
+        } else if (file.type === 'dir' && file.first_readable_path) {
+            addOperation(menu, '看本', function () { openJmView(encodeURIComponent(file.first_readable_path), 'dir'); });
         }
         if (file.type === 'dir' && file.jm_view) {
+            addOperation(menu, file.meta ? '更新漫画信息' : '补全漫画信息', function () {
+                backfillItemMetadata(file.quoted_path, file.name,
+                    file.meta ? file.meta.photo_id || file.meta.album_id : file.inferred_jm_id, trigger);
+            });
             addOperation(menu, '打包下载', function () { downloadZip(file.quoted_path); });
         }
         addOperation(menu, '重命名', function () { renameItem(file.manage_quoted_path, file.name, trigger); });
@@ -418,6 +520,7 @@
             }
         }
         view.classList.toggle('operations-hidden', !state.operationsVisible);
+        view.classList.toggle('column-ops-enabled', state.operationsVisible);
     }
 
     function navigateInto(parentPath, file, options) {
@@ -454,17 +557,29 @@
     }
 
     function makeEntry(path, file, isSelected, isTabStop, active) {
+        var hasJmMeta = Boolean(file.meta);
+        var isExternalMeta = hasJmMeta && file.meta.is_jm_source === false;
+        var displayTitle = (hasJmMeta && file.meta.display_title) ? file.meta.display_title : file.name;
         var wrapper = document.createElement('div');
-        wrapper.className = 'column-entry' + (isSelected ? ' is-selected' : '');
+        wrapper.className = 'column-entry' + (isSelected ? ' is-selected' : '') + (hasJmMeta ? ' has-jm-meta' : '') + (isExternalMeta ? ' is-external-meta' : '');
         wrapper.dataset.managePath = decodeURIComponent(file.manage_quoted_path);
+        wrapper.dataset.name = file.name;
 
         var main = document.createElement('button');
         main.type = 'button';
         main.className = 'column-item-main';
         main.setAttribute('role', 'option');
         main.setAttribute('aria-selected', isSelected ? 'true' : 'false');
-        main.setAttribute('aria-label', file.name);
-        main.title = file.is_link && file.target_path ? file.name + '\n目标：' + file.target_path : file.name;
+        main.setAttribute('aria-label', displayTitle);
+        if (file.is_link && file.target_path) {
+            main.title = file.name + '\n目标：' + file.target_path;
+        } else if (hasJmMeta) {
+            var metaTip = displayTitle !== file.name ? (displayTitle + ' (' + file.name + ')') : displayTitle;
+            if (file.meta.filename) metaTip += '\n来源：' + file.meta.filename;
+            main.title = metaTip;
+        } else {
+            main.title = displayTitle;
+        }
         main.dataset.path = itemPath(file);
         main.dataset.key = itemKey(file);
         main.dataset.type = file.type;
@@ -473,7 +588,12 @@
         var fileIcon = document.createElement('span');
         fileIcon.className = 'column-item-icon';
         if (file.is_link) fileIcon.innerHTML = icon('link');
-        else if (file.type === 'dir') fileIcon.innerHTML = icon('folder');
+        else if (hasJmMeta && file.type === 'dir') {
+            fileIcon.classList.add('is-jm-stamp');
+            if (isExternalMeta) fileIcon.classList.add('is-external');
+            fileIcon.setAttribute('aria-hidden', 'true');
+            fileIcon.textContent = file.meta.stamp_label || 'JM';
+        } else if (file.type === 'dir') fileIcon.innerHTML = icon('folder');
         else fileIcon.innerHTML = isImageName(file.name) ? icon('images') : icon('file');
 
         if (file.first_img_url && file.first_img_url.thumbnail_source === 'system') {
@@ -491,27 +611,68 @@
 
         var name = document.createElement('span');
         name.className = 'column-item-name';
-        name.textContent = file.name;
+        name.textContent = displayTitle;
 
         var arrow = document.createElement('span');
         arrow.className = 'column-item-arrow';
         arrow.setAttribute('aria-hidden', 'true');
         arrow.textContent = file.type === 'dir' && !file.link_broken ? '›' : '';
 
+        var hasPendingMeta = !hasJmMeta && file.type === 'dir' && Boolean(file.jm_view) && Boolean(file.inferred_jm_id);
+
         main.appendChild(fileIcon);
         main.appendChild(name);
-        main.appendChild(arrow);
+        if (hasJmMeta && file.meta.format_badge) {
+            main.classList.add('has-meta-fmt');
+            var fmtTag = document.createElement('span');
+            fmtTag.className = 'column-meta-fmt';
+            fmtTag.setAttribute('aria-hidden', 'true');
+            fmtTag.textContent = file.meta.format_badge;
+            main.appendChild(fmtTag);
+        }
+        if (hasPendingMeta) {
+            main.classList.add('has-pending-meta');
+        } else {
+            main.appendChild(arrow);
+        }
         main.addEventListener('click', function () {
             selectEntry(path, file, file.type !== 'dir');
-            if (file.type === 'dir') navigateInto(path, file);
+            if (file.type === 'dir') {
+                navigateInto(path, file);
+            } else if (typeof window.isMetadataFilename === 'function' && window.isMetadataFilename(file.name) && typeof window.openMetadataPreview === 'function') {
+                window.openMetadataPreview(itemPath(file), file.name, main);
+            }
         });
         main.addEventListener('dblclick', function () {
-            if (file.type !== 'dir') openFile(file);
+            if (file.type !== 'dir') openFile(file, main);
         });
         main.addEventListener('keydown', function (event) {
             handleItemKey(event, path, file, main);
         });
         wrapper.appendChild(main);
+
+        if (hasPendingMeta) {
+            wrapper.classList.add('has-pending-meta');
+            var pendingBtn = document.createElement('button');
+            pendingBtn.type = 'button';
+            pendingBtn.className = 'column-pending-btn';
+            pendingBtn.textContent = '补全';
+            pendingBtn.title = '识别到编号 JM' + file.inferred_jm_id + '，点击补全漫画信息';
+            pendingBtn.setAttribute('aria-label', '补全漫画信息');
+            pendingBtn.tabIndex = active ? 0 : -1;
+            pendingBtn.addEventListener('click', function (event) {
+                event.stopPropagation();
+                if (typeof backfillItemMetadata === 'function') {
+                    backfillItemMetadata(file.quoted_path, file.name, file.inferred_jm_id, pendingBtn);
+                }
+            });
+            arrow.addEventListener('click', function () {
+                selectEntry(path, file, false);
+                navigateInto(path, file);
+            });
+            wrapper.appendChild(pendingBtn);
+            wrapper.appendChild(arrow);
+        }
 
         var actions = document.createElement('div');
         actions.className = 'column-item-actions';
@@ -559,9 +720,13 @@
 
     // 只有正在浏览的目录可以批量操作，父列仍用于导航。
     function makeBatchEntry(file, checked) {
+        var hasJmMeta = Boolean(file.meta);
+        var isExternalMeta = hasJmMeta && file.meta.is_jm_source === false;
+        var displayTitle = (hasJmMeta && file.meta.display_title) ? file.meta.display_title : file.name;
         var row = document.createElement('label');
-        row.className = 'column-entry column-choice' + (checked ? ' is-selected' : '');
+        row.className = 'column-entry column-choice' + (checked ? ' is-selected' : '') + (hasJmMeta ? ' has-jm-meta' : '') + (isExternalMeta ? ' is-external-meta' : '');
         row.dataset.managePath = decodeURIComponent(file.manage_quoted_path);
+        row.dataset.name = file.name;
         row.dataset.type = file.type;
         var box = document.createElement('input');
         box.type = 'checkbox';
@@ -572,12 +737,26 @@
         var glyph = document.createElement('span');
         glyph.className = 'column-item-icon';
         glyph.setAttribute('aria-hidden', 'true');
-        glyph.innerHTML = icon(file.is_link ? 'link' : file.type === 'dir' ? 'folder' : isImageName(file.name) ? 'images' : 'file');
+        if (hasJmMeta && !file.is_link && file.type === 'dir') {
+            glyph.classList.add('is-jm-stamp');
+            if (isExternalMeta) glyph.classList.add('is-external');
+            glyph.textContent = file.meta.stamp_label || 'JM';
+        } else {
+            glyph.innerHTML = icon(file.is_link ? 'link' : file.type === 'dir' ? 'folder' : isImageName(file.name) ? 'images' : 'file');
+        }
         var name = document.createElement('span');
         name.className = 'column-item-name';
-        name.textContent = file.name;
-        row.title = file.name;
+        name.textContent = displayTitle;
+        row.title = hasJmMeta && displayTitle !== file.name ? (displayTitle + ' (' + file.name + ')') : displayTitle;
         row.append(box, glyph, name);
+        if (hasJmMeta && file.meta.format_badge) {
+            row.classList.add('has-meta-fmt');
+            var fmtTag = document.createElement('span');
+            fmtTag.className = 'column-meta-fmt';
+            fmtTag.setAttribute('aria-hidden', 'true');
+            fmtTag.textContent = file.meta.format_badge;
+            row.appendChild(fmtTag);
+        }
         if (window.JmvRecyclePending && window.JmvRecyclePending.indexOf(row.dataset.managePath) !== -1) {
             window.setRecycleItemPending(row, true);
         }
@@ -600,9 +779,16 @@
         var count = document.createElement('div');
         count.className = 'finder-column-count';
         var keyword = active ? String(elements().filter && elements().filter.value || '').trim().toLowerCase() : '';
+        var sortedFiles = entry.status === 'ready'
+            ? sortColumnFiles(entry.files, effectiveSortFor(path, entry))
+            : [];
         var filteredFiles = entry.status === 'ready'
-            ? entry.files.filter(function (file) {
-                return !keyword || String(file.name || '').toLowerCase().indexOf(keyword) >= 0;
+            ? sortedFiles.filter(function (file) {
+                if (!keyword) return true;
+                var meta = file.meta;
+                return matchesFileQuery(keyword, file.name, meta ? (meta.display_title || meta.name) : '',
+                    meta ? meta.authors.join(', ') : '', meta ? meta.tags.join(', ') : '',
+                    meta ? meta.album_id : file.inferred_jm_id || '');
             })
             : [];
         if (entry.status === 'ready') {
@@ -652,10 +838,18 @@
     }
 
     var previousVisiblePaths = [];
+    var lastActivePath = '';
     function render() {
         if (!state.active) return;
         var controls = elements();
         if (!controls.track) return;
+        var activePath = getActivePath();
+        if (lastActivePath && !samePath(activePath, lastActivePath) && controls.filter && controls.filter.value) {
+            controls.filter.value = '';
+            var filterClear = document.getElementById('filterClear');
+            if (filterClear) filterClear.hidden = true;
+        }
+        lastActivePath = activePath;
         // 渲染前记录既有各列滚动位置，避免重建回顶
         var savedScroll = {};
         controls.track.querySelectorAll('.finder-column[data-path]').forEach(function (col) {
@@ -695,8 +889,86 @@
             controls.track.appendChild(renderPlaceholderColumn());
         }
         previousVisiblePaths = paths.slice();
-        setCurrentPath(getActivePath());
+        setCurrentPath(activePath);
+        var activeEntry = state.cache[activePath];
+        if (typeof window.syncMetaFilterBar === 'function') {
+            window.syncMetaFilterBar(activeEntry && activeEntry.status === 'ready' ? activeEntry.files : []);
+        }
+        if (activeEntry && activeEntry.status === 'ready' && typeof window.syncSortSelectUI === 'function') {
+            var activeSort = effectiveSortFor(activePath, activeEntry);
+            window.syncSortSelectUI(activeSort.column, activeSort.direction);
+        }
+        renderColumnMetaStrip(controls.metaStrip, activeEntry, activePath);
         if (state.batchMode) updateBatchCount();
+    }
+
+    function renderColumnMetaStrip(strip, activeEntry, activePath) {
+        if (!strip) return;
+        var meta = activeEntry && activeEntry.status === 'ready' ? activeEntry.meta : null;
+        if (!meta) {
+            strip.innerHTML = '';
+            strip.hidden = true;
+            return;
+        }
+        strip.innerHTML = '';
+        var left = document.createElement('div');
+        left.className = 'column-meta-strip-info';
+        if (meta.album_id) {
+            var idBadge = document.createElement('span');
+            idBadge.className = 'column-meta-strip-id';
+            idBadge.textContent = 'JM' + meta.album_id;
+            left.appendChild(idBadge);
+        }
+        var titleSpan = document.createElement('span');
+        titleSpan.className = 'column-meta-strip-title';
+        titleSpan.textContent = meta.name || basename(activePath);
+        titleSpan.title = titleSpan.textContent;
+        left.appendChild(titleSpan);
+        var localCount = Number(activeEntry.dirImageCount) || 0;
+        var totalPages = Number(meta.page_count) || 0;
+        var statText = '';
+        if (localCount > 0 && totalPages > 0 && localCount !== totalPages) {
+            statText = localCount + '张 / ' + totalPages + 'P';
+        } else if (totalPages > 0) {
+            statText = totalPages + 'P';
+        } else if (localCount > 0) {
+            statText = localCount + ' 张';
+        }
+        if (statText) {
+            var statSpan = document.createElement('span');
+            statSpan.className = 'column-meta-strip-stat';
+            statSpan.textContent = statText;
+            left.appendChild(statSpan);
+        }
+        strip.appendChild(left);
+        if (activeEntry.canJmView && activePath) {
+            var readBtn = document.createElement('button');
+            readBtn.type = 'button';
+            readBtn.className = 'column-meta-strip-read';
+            readBtn.textContent = '开始看本';
+            readBtn.addEventListener('click', function () {
+                if (typeof openJmView === 'function') openJmView(encodeURIComponent(activePath), 'dir');
+            });
+            strip.appendChild(readBtn);
+        }
+        strip.hidden = false;
+    }
+
+    function setSort(col, direction, savePref) {
+        if (!state.active) return;
+        var activePath = getActivePath();
+        if (!activePath) return;
+        var entry = state.cache[activePath];
+        var nextSort = { column: col, direction: direction };
+        state.sortOverrides[normalized(activePath)] = nextSort;
+        if (savePref && typeof window.saveFolderSortPreference === 'function') {
+            var defSort = {
+                column: (entry && entry.defaultSortField) || 'date',
+                direction: (entry && entry.defaultSortDir) || 'desc'
+            };
+            window.saveFolderSortPreference(activePath, nextSort, defSort);
+        }
+        render();
     }
 
     function loadVisible() {
@@ -774,7 +1046,11 @@
             state.selectedKeyByPath = Object.assign({}, savedHistory.selectedKeyByPath || {});
         }
         controls.back.addEventListener('click', function () { goBack(true); });
-        if (controls.filter) controls.filter.addEventListener('input', function () { if (state.active) render(); });
+        if (controls.filter) controls.filter.addEventListener('input', function () {
+            if (!state.active) return;
+            updateHistory(true);
+            render();
+        });
         controls.track.addEventListener('scroll', closeOperationMenuForScroll, true);
         window.addEventListener('resize', function () {
             closeOperationMenuForScroll();
@@ -802,7 +1078,7 @@
         setOperationsVisible(state.operationsVisible);
         recalculateVisibleLimit();
         setCurrentPath(getActivePath());
-        updateHistory(true);
+        updateHistory(true, { preserveQuery: true });
         return loadVisible();
     }
 
@@ -819,6 +1095,9 @@
         controls.view.hidden = true;
         if (!state.initialized) return;
         state.active = false;
+        lastActivePath = '';
+        if (typeof window.syncMetaFilterBar === 'function') window.syncMetaFilterBar(null);
+        if (typeof window.syncDirMetaCard === 'function') window.syncDirMetaCard();
         var pageBack = document.getElementById('btn-back');
         if (pageBack) {
             pageBack.disabled = state.initialPath.length <= 3;
@@ -865,6 +1144,7 @@
         getActivePath: getActivePath,
         goBack: goBack,
         setOperationsVisible: setOperationsVisible,
+        setSort: setSort,
         isActive: function () { return state.active; },
         retryPath: retryPath,
         removePaths: removePaths

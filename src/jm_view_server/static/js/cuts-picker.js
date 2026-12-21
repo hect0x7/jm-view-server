@@ -65,7 +65,16 @@
               <output aria-live="polite"></output>
             </div>
             <div class="cut-picker-destination" ${edit ? 'hidden' : ''}>
-              <label>保存到<select class="input" id="cutDestination"></select></label>
+              <div class="cut-picker-field" id="cutDestinationField" hidden>
+                <span class="cut-picker-field-label" id="cutDestinationLabel">保存到</span>
+                <div class="cut-picker-menu-anchor">
+                  <button type="button" class="input cut-picker-menu-trigger" id="cutDestination" aria-haspopup="menu" aria-expanded="false" aria-controls="cutDestinationPanel" aria-labelledby="cutDestinationLabel cutDestinationText">
+                    <span class="cut-picker-menu-text" id="cutDestinationText"></span>
+                    <span class="cut-picker-menu-caret" aria-hidden="true">▾</span>
+                  </button>
+                  <div class="jmv-popover cut-picker-menu-panel" id="cutDestinationPanel" role="menu" aria-labelledby="cutDestinationLabel" hidden></div>
+                </div>
+              </div>
               <label hidden>选集名称<input class="input" id="cutNewTitle" placeholder="给这本选集起个名字" maxlength="64" autocomplete="off"></label>
             </div>
           </div>
@@ -83,6 +92,9 @@
     const first = $('#cutStart');
     const last = $('#cutEnd');
     const destination = $('#cutDestination');
+    const destinationField = $('#cutDestinationField');
+    const destinationText = $('#cutDestinationText');
+    const destinationPanel = $('#cutDestinationPanel');
     const name = $('#cutNewTitle');
     const status = $('.cut-picker-status');
     const submit = $('#cutSubmit');
@@ -91,6 +103,84 @@
     const controller = new AbortController();
     const small = window.matchMedia('(max-width: 460px), (min-width: 540px) and (max-width: 760px) and (max-height: 660px)');
     let album, cuts, startFrame, saving = false, rangeIssue = '';
+    let destinationValue = '', destinationOptions = [];
+
+    function syncDestinationTrigger() {
+      const match = destinationOptions.find(opt => opt.value === destinationValue);
+      if (destinationValue === 'missing' || !match) {
+        destinationText.textContent = '请选择保存位置';
+        destination.classList.add('is-placeholder');
+      } else {
+        destinationText.textContent = match.label;
+        destination.classList.remove('is-placeholder');
+      }
+      destinationPanel.querySelectorAll('[role="menuitemradio"]').forEach(btn => {
+        btn.setAttribute('aria-checked', String(btn.dataset.destValue === destinationValue));
+      });
+    }
+
+    function positionDestinationMenu() {
+      if (destinationPanel.hidden) return;
+      const rect = destination.getBoundingClientRect();
+      const margin = 12;
+      const panelWidth = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2);
+      destinationPanel.style.width = Math.round(panelWidth) + 'px';
+      const panelHeight = Math.min(destinationPanel.scrollHeight + 8, Math.min(260, window.innerHeight * 0.44));
+      const spaceBelow = window.innerHeight - rect.bottom - margin;
+      const spaceAbove = rect.top - margin;
+      const openUp = spaceBelow < panelHeight && spaceAbove > spaceBelow;
+      const top = openUp
+        ? Math.max(margin, rect.top - panelHeight - 6)
+        : Math.min(window.innerHeight - panelHeight - margin, rect.bottom + 6);
+      const left = Math.max(margin, Math.min(window.innerWidth - panelWidth - margin, rect.left));
+      destinationPanel.style.left = Math.round(left) + 'px';
+      destinationPanel.style.top = Math.round(top) + 'px';
+    }
+
+    function closeDestinationMenu(restoreFocus) {
+      if (destinationPanel.hidden) return;
+      destinationPanel.hidden = true;
+      destination.setAttribute('aria-expanded', 'false');
+      if (restoreFocus && !destination.disabled) destination.focus({preventScroll: true});
+    }
+
+    function openDestinationMenu(edge) {
+      if (destination.disabled || !destinationPanel.children.length) return;
+      destinationPanel.hidden = false;
+      destination.setAttribute('aria-expanded', 'true');
+      positionDestinationMenu();
+      const items = Array.from(destinationPanel.querySelectorAll('[role="menuitemradio"]'));
+      let target = items.find(btn => btn.getAttribute('aria-checked') === 'true') || items[0];
+      if (edge === 'first') target = items[0];
+      else if (edge === 'last') target = items[items.length - 1];
+      if (target) {
+        target.focus({preventScroll: true});
+        target.scrollIntoView({block: 'nearest'});
+      }
+    }
+
+    function renderDestinationOptions(options) {
+      destinationOptions = options;
+      destinationPanel.replaceChildren();
+      options.forEach(opt => {
+        const item = document.createElement('button');
+        item.type = 'button';
+        item.className = 'cut-picker-menu-item';
+        item.setAttribute('role', 'menuitemradio');
+        item.setAttribute('aria-checked', String(opt.value === destinationValue));
+        item.dataset.destValue = opt.value;
+        const label = document.createElement('span');
+        label.className = 'cut-picker-menu-item-label';
+        label.textContent = opt.label;
+        const check = document.createElement('span');
+        check.className = 'cut-picker-menu-item-check';
+        check.setAttribute('aria-hidden', 'true');
+        check.textContent = '✓';
+        item.append(label, check);
+        destinationPanel.appendChild(item);
+      });
+      syncDestinationTrigger();
+    }
 
     function note(text, error) {
       status.textContent = text;
@@ -134,8 +224,8 @@
       const valid = first.validity.valid && last.validity.valid && start <= end;
       $('output').textContent = valid ? '共 ' + (end - start + 1) + ' 页' : '页码无效';
       submit.disabled = !valid || !reload.hidden || fields.disabled || saving ||
-        !!rangeIssue || destination.value === 'missing';
-      submit.textContent = edit ? '保存修改' : !destination.value ? '创建选集' : '添加片段';
+        !!rangeIssue || destinationValue === 'missing';
+      submit.textContent = edit ? '保存修改' : !destinationValue ? '创建选集' : '添加片段';
       frames.querySelectorAll('button').forEach(button => {
         const page = Number(button.dataset.page);
         button.setAttribute('aria-pressed', String(valid && page >= start && page <= end));
@@ -152,7 +242,7 @@
     }
     function selectionNote() {
       if (!reload.hidden) return;
-      const targetIssue = destination.value === 'missing' ? '原选集已失效，请重新选择保存位置。' : '';
+      const targetIssue = destinationValue === 'missing' ? '原选集已失效，请重新选择保存位置。' : '';
       if (targetIssue || rangeIssue) return note(targetIssue + rangeIssue, true);
       if (!first.validity.valid || !last.validity.valid) {
         return note('请输入 1 到 ' + album.paths.length + ' 之间的页码。', true);
@@ -160,7 +250,7 @@
       if (first.valueAsNumber > last.valueAsNumber) return note('结束页不能早于起始页。', true);
       const pages = rangeLabel(first.valueAsNumber, last.valueAsNumber);
       if (edit) return note('保存后，用' + pages + '替换这个片段。');
-      const target = cuts.find(cut => cut.id === destination.value);
+      const target = cuts.find(cut => cut.id === destinationValue);
       if (target) return note('将' + pages + '加到「' + target.title + '」末尾。');
       note('先加入' + pages + '，之后还可以从其他漫画选页。');
     }
@@ -196,13 +286,14 @@
       update();
     }
     function chooseTarget() {
-      const isNew = !edit && !destination.value;
+      const isNew = !edit && !destinationValue;
       name.parentElement.hidden = !isNew;
       name.required = isNew;
       selectionNote();
       update();
     }
     async function load() {
+      closeDestinationMenu(false);
       reload.hidden = true;
       submit.disabled = fields.disabled = true;
       note('正在读取原书…');
@@ -210,7 +301,7 @@
         const data = await request('/api/cuts?source=' + encodeURIComponent(source), 'GET', null, controller.signal);
         if (!dialog.open) return;
         // The editor owns the target. Never silently redirect a clip to another edition.
-        const previous = album ? destination.value : preferredId || '';
+        const previous = album ? destinationValue : preferredId || '';
         const firstLoad = !album;
         const previousPages = album && album.version !== data.album.version
           ? album.paths.slice(first.valueAsNumber - 1, last.valueAsNumber) : null;
@@ -219,17 +310,12 @@
         cuts = data.cuts;
         if (edit) restoreRange(edit.item.paths);
         else if (previousPages) restoreRange(previousPages);
-        destination.replaceChildren();
         const missingTarget = previous && !cuts.some(cut => cut.id === previous);
-        if (missingTarget) {
-          const prompt = new Option('请选择保存位置', 'missing');
-          prompt.disabled = true;
-          destination.add(prompt);
-        }
-        cuts.forEach(cut => destination.add(new Option(cut.title + ' · ' + cut.pages + ' 页', cut.id)));
-        destination.add(new Option('＋ 新建选集', ''));
-        destination.parentElement.hidden = !missingTarget;
-        destination.value = missingTarget ? 'missing' : previous;
+        const options = cuts.map(cut => ({value: cut.id, label: cut.title + ' · ' + cut.pages + ' 页'}));
+        options.push({value: '', label: '＋ 新建选集'});
+        destinationField.hidden = !missingTarget;
+        destinationValue = missingTarget ? 'missing' : previous;
+        renderDestinationOptions(options);
         if (firstLoad && !edit) {
           const titles = new Set(cuts.map(cut => cut.title));
           name.value = '我的选集';
@@ -256,7 +342,7 @@
       event.preventDefault();
       if (saving || submit.disabled || !album) return;
       const clip = {source, start: first.valueAsNumber, end: last.valueAsNumber, version: album.version};
-      const target = edit ? edit.cut : cuts.find(cut => cut.id === destination.value);
+      const target = edit ? edit.cut : cuts.find(cut => cut.id === destinationValue);
       if (!target && !name.value.trim()) {
         note('请填写选集名称', true);
         name.focus();
@@ -266,6 +352,7 @@
                           : {title: name.value.trim(), clip};
       if (edit) data.item = edit.item.id;
       saving = true;
+      closeDestinationMenu(false);
       fields.disabled = submit.disabled = true;
       dialog.querySelectorAll('[data-dismiss]').forEach(button => { button.disabled = true; });
       note('正在保存…');
@@ -291,17 +378,75 @@
       });
     });
     name.addEventListener('focus', () => name.select(), {once: true});
-    destination.addEventListener('change', () => {
-      chooseTarget();
-      if (!destination.value) name.focus();
+    destination.addEventListener('click', event => {
+      event.stopPropagation();
+      if (destinationPanel.hidden) openDestinationMenu();
+      else closeDestinationMenu(false);
     });
+    destination.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        openDestinationMenu();
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        openDestinationMenu('last');
+      }
+    });
+    destinationPanel.addEventListener('click', event => {
+      const item = event.target.closest('[role="menuitemradio"]');
+      if (!item) return;
+      event.stopPropagation();
+      destinationValue = item.dataset.destValue;
+      syncDestinationTrigger();
+      closeDestinationMenu(false);
+      chooseTarget();
+      if (!destinationValue) name.focus();
+      else destination.focus({preventScroll: true});
+    });
+    destinationPanel.addEventListener('keydown', event => {
+      const items = Array.from(destinationPanel.querySelectorAll('[role="menuitemradio"]'));
+      if (!items.length) return;
+      const idx = items.indexOf(document.activeElement);
+      if (event.key === 'Escape' || event.key === 'Esc') {
+        event.preventDefault();
+        event.stopPropagation();
+        closeDestinationMenu(true);
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        const next = items[(idx + 1) % items.length];
+        next.focus({preventScroll: true});
+        next.scrollIntoView({block: 'nearest'});
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        const prev = items[(idx - 1 + items.length) % items.length];
+        prev.focus({preventScroll: true});
+        prev.scrollIntoView({block: 'nearest'});
+      } else if (event.key === 'Home') {
+        event.preventDefault();
+        items[0].focus({preventScroll: true});
+        items[0].scrollIntoView({block: 'nearest'});
+      } else if (event.key === 'End') {
+        event.preventDefault();
+        items[items.length - 1].focus({preventScroll: true});
+        items[items.length - 1].scrollIntoView({block: 'nearest'});
+      } else if (event.key === 'Tab') {
+        closeDestinationMenu(false);
+      }
+    });
+    const onViewportChange = () => { if (!destinationPanel.hidden) positionDestinationMenu(); };
+    window.addEventListener('resize', onViewportChange);
+    dialog.addEventListener('scroll', onViewportChange, {passive: true});
     reload.addEventListener('click', () => {
       if (edit) location.reload();
       else load();
     });
     dialog.addEventListener('click', event => {
       if (saving) return;
+      if (!destinationPanel.hidden && !destinationPanel.contains(event.target) && !destination.contains(event.target)) {
+        closeDestinationMenu(false);
+      }
       if (event.target === dialog || event.target.closest('[data-dismiss]')) return dialog.close();
+      if (destination.contains(event.target) || destinationPanel.contains(event.target)) return;
       const button = event.target.closest('button');
       if (!button || !album) return;
       const {page, range, scroll} = button.dataset;
@@ -313,9 +458,17 @@
         update();
       }
     });
-    dialog.addEventListener('cancel', event => { if (saving) event.preventDefault(); });
+    dialog.addEventListener('cancel', event => {
+      if (!destinationPanel.hidden) {
+        event.preventDefault();
+        closeDestinationMenu(true);
+        return;
+      }
+      if (saving) event.preventDefault();
+    });
     dialog.addEventListener('close', () => {
       controller.abort();
+      window.removeEventListener('resize', onViewportChange);
       small.removeEventListener('change', onResize);
       dialog.remove();
     });

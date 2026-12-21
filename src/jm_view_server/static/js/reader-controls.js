@@ -1,6 +1,25 @@
 var readerHelp = document.getElementById('readerHelp');
 var readerShortcutList = document.getElementById('readerShortcutList');
-(window.JMV_READER_SHORTCUTS || []).forEach(function(item) {
+var readerShortcuts = [
+  { keys: ['←'], label: '单页 / 下拉：上一页；双页：上一组（日漫模式为下一组）' },
+  { keys: ['→'], label: '单页 / 下拉：下一页；双页：下一组（日漫模式为上一组）' },
+  { keys: ['点击左右侧'], label: '单页：翻页；双页：按阅读方向切换上 / 下一组' },
+  { keys: ['PageUp'], label: '单页：向上滚至页首后上一页；下拉：上一页；双页：向上滚动' },
+  { keys: ['PageDown', 'Space'], label: '单页：向下滚至页尾后下一页；下拉：下一页；双页：向下滚动' },
+  { keys: ['Home', 'End'], label: '单页 / 下拉：第一 / 最后一页；双页：页首 / 页尾' },
+  { keys: ['G'], label: '跳转页码' },
+  { keys: ['T', 'I'], label: '打开缩略图画板（拖拽调序 / 插页管理）' },
+  { keys: ['B'], label: '打开漫画信息面板' },
+  { keys: ['M'], label: '切换下拉 / 单页 / 双页' },
+  { keys: ['D'], label: '双页：切换从左向右(1 2) / 从右向左(2 1)' },
+  { keys: ['F'], label: '切换全屏' },
+  { keys: ['H'], label: '展开 / 固定阅读工具栏' },
+  { keys: ['右键图片', '长按图片'], label: '打开图片操作面板（收藏 / 旋转 / 双页插页）' },
+  { keys: ['?'], label: '快捷键帮助' },
+  { keys: ['Esc'], label: '关闭当前浮层' }
+];
+window.JMV_READER_SHORTCUTS = readerShortcuts;
+readerShortcuts.forEach(function(item) {
   var row = document.createElement('div');
   row.className = 'reader-shortcut-row';
   row.innerHTML = '<span>' + item.keys.map(function(key) { return '<kbd>' + key + '</kbd>'; }).join('<i>或</i>') + '</span><b>' + item.label + '</b>';
@@ -83,16 +102,38 @@ var readerHasInteracted = false;
 ['pointerdown', 'keydown', 'wheel'].forEach(function(name) {
   document.addEventListener(name, function() { readerHasInteracted = true; }, {capture: true, passive: true});
 });
+
 stream.addEventListener('click', function(e) {
-  if (readerMode !== 'single') return;
   if (imageActions && imageActions.classList.contains('show')) return;
+  if ((readerGridOverlay && readerGridOverlay.classList.contains('show')) ||
+      (typeof isReaderMetaOpen === 'function' && isReaderMetaOpen()) ||
+      (readerHelp && readerHelp.classList.contains('show'))) {
+    return;
+  }
   if (Date.now() < suppressPageClickUntil) return;
   if (e.detail > 1) { clearTimeout(pageClickTimer); return; }
   clearTimeout(pageClickTimer);
   if (e.target.closest && e.target.closest('button, input, select, a')) return;
-  var rect = stream.getBoundingClientRect();
-  var clickedLeft = e.clientX < rect.left + rect.width / 2;
-  gotoPage(adjacentPage(activePageIndex, clickedLeft ? -1 : 1));
+  if ((typeof toolbarPanelOpen === 'function' && toolbarPanelOpen()) ||
+      (jumpPop && jumpPop.classList.contains('show'))) {
+    closeJump(false);
+    closeMore();
+    closeReaderModePop(false);
+    e.stopPropagation();
+    return;
+  }
+
+  // 下拉模式点击画面不唤起工具栏（避免缩放或滑动时误触，移动端统一点击右侧把手展开）
+  if (readerMode === 'single') {
+    var singleRect = stream.getBoundingClientRect();
+    var clickedLeft = e.clientX < singleRect.left + singleRect.width / 2;
+    gotoPage(adjacentPage(activePageIndex, clickedLeft ? -1 : 1));
+  } else if (readerMode === 'double') {
+    var doubleRect = stream.getBoundingClientRect();
+    var clickedLeftSide = e.clientX < doubleRect.left + doubleRect.width / 2;
+    var doubleStep = clickedLeftSide ? (readingDirection === 'rtl' ? 1 : -1) : (readingDirection === 'rtl' ? -1 : 1);
+    stepDoubleGroup(doubleStep);
+  }
 });
 stream.addEventListener('dblclick', function(e) {
   clearTimeout(pageClickTimer);
@@ -111,6 +152,7 @@ document.addEventListener('keydown', function(e) {
       return;
     }
     if (morePop && morePop.classList.contains('show')) { e.preventDefault(); closeMore(); return; }
+    if (typeof isReaderMetaOpen === 'function' && isReaderMetaOpen()) { e.preventDefault(); closeReaderMeta(); return; }
     if (readerHelp && readerHelp.classList.contains('show')) { e.preventDefault(); closeReaderHelp(); return; }
     if (readerGridOverlay && readerGridOverlay.classList.contains('show')) { e.preventDefault(); closeReaderGrid(); return; }
     if (!desktopToolbarQuery.matches && rTools && (rTools.classList.contains('is-open') || rTools.classList.contains('is-pinned'))) {
@@ -121,8 +163,10 @@ document.addEventListener('keydown', function(e) {
     }
     return;
   }
-  // 缩略图画板或快捷键帮助打开时暂停正文快捷键，防止 Space / 方向键穿透触发翻页
-  if ((readerGridOverlay && readerGridOverlay.classList.contains('show')) ||
+  // 跳页浮窗、缩略图画板、漫画信息面板或快捷键帮助打开时暂停正文快捷键，防止 Space / 方向键穿透触发翻页
+  if ((jumpPop && jumpPop.classList.contains('show')) ||
+      (readerGridOverlay && readerGridOverlay.classList.contains('show')) ||
+      (typeof isReaderMetaOpen === 'function' && isReaderMetaOpen()) ||
       (readerHelp && readerHelp.classList.contains('show'))) {
     return;
   }
@@ -130,14 +174,20 @@ document.addEventListener('keydown', function(e) {
   var cur = currentPageIdx();
   switch (e.key) {
     case 'ArrowLeft':
-      if (readerMode === 'double') break;
       e.preventDefault();
-      gotoPage(adjacentPage(cur, -1));
+      if (readerMode === 'double') {
+        stepDoubleGroup(readingDirection === 'rtl' ? 1 : -1);
+      } else {
+        gotoPage(adjacentPage(cur, -1));
+      }
       break;
     case 'ArrowRight':
-      if (readerMode === 'double') break;
       e.preventDefault();
-      gotoPage(adjacentPage(cur, 1));
+      if (readerMode === 'double') {
+        stepDoubleGroup(readingDirection === 'rtl' ? -1 : 1);
+      } else {
+        gotoPage(adjacentPage(cur, 1));
+      }
       break;
     case 'ArrowUp':
       if (readerMode === 'double') break;
@@ -184,11 +234,18 @@ document.addEventListener('keydown', function(e) {
       e.preventDefault();
       activateToolbarHandle();
       break;
+    case 'b': case 'B':
+      if (typeof openReaderMeta === 'function' && document.getElementById('tMeta')) {
+        e.preventDefault();
+        openReaderMeta(true);
+      }
+      break;
     case '?':
       e.preventDefault(); openReaderHelp(); break;
     case 'Escape':
     case 'Esc':
       closeImageActions();
+      if (typeof closeReaderMeta === 'function') closeReaderMeta();
       closeReaderGrid();
       closeReaderHelp(); closeJump(); closeMore();
       if (!desktopToolbarQuery.matches) {
@@ -203,7 +260,16 @@ document.addEventListener('keydown', function(e) {
 // ---------- 项1：阅读进度记忆 ----------
 // 滚动时把当前页相对各本文件夹的索引分别写入各自的 localStorage
 var ALBUM_RANGES = [
-  { start: 0, end: TOTAL - 1, key: 'jmv-progress:' + ALBUM_ID, title: ALBUM_ID, path: readerConfig.albumPath }
+  {
+    start: 0,
+    end: TOTAL - 1,
+    key: 'jmv-progress:' + ALBUM_ID,
+    title: ALBUM_ID,
+    path: readerConfig.albumPath,
+    metadata: readerConfig.metadata || null,
+    inferredJmId: readerConfig.inferredJmId || '',
+    dirImageCount: Number(readerConfig.dirImageCount) || TOTAL
+  }
 ];
 var saveTimer = null;
 var scrollProgressIndicator = document.getElementById('readerScrollProgress');

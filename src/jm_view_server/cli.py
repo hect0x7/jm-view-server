@@ -25,6 +25,7 @@ EPILOG = """\
   jms ~/comics -P 123 -s             # 设置密码并启用 HTTPS(自签名)
   jms ~/comics -o op.yml             # 加载 jmcomic 配置, 开启在线下载
   jms D:/ --ip-whitelist 192.168.1.10,192.168.1.11
+  jms backfill-meta ~/comics --dry-run  # 预览存量漫画目录的元数据批量补写
 
 启动后用浏览器访问提示的局域网地址即可(手机与电脑需在同一局域网)。
 """
@@ -106,7 +107,8 @@ def build_server(args):
         ip_whitelist=parse_ip_whitelist(args.ip_whitelist),
         current_path=args.current_path,
         env=parse_env(args.env),
-        # 传入 port, 首页据此拼出局域网访问地址 http://IP:PORT
+        # 传入 host/port, 首页据此拼出访问地址（绑定 127.0.0.1 时不暴露无关网卡 IP）
+        host=args.host,
         port=args.port,
     )
 
@@ -139,9 +141,87 @@ def print_banner(args):
     print('=' * 48)
 
 
-def main(argv=None):
-    parser = build_parser()
+def build_backfill_parser():
+    """构造 `jms backfill-meta` 子命令参数解析器。"""
+    parser = argparse.ArgumentParser(
+        prog='jms backfill-meta',
+        description='扫描存量漫画目录，按目录名提取 JM ID 批量补写元数据文件（默认 meta_jm.yml）。',
+    )
+    parser.add_argument('path', nargs='?', default='.',
+                        help='要扫描的根目录(默认: 当前目录)')
+    parser.add_argument('-o', '--option', metavar='OP_YML',
+                        help='jmcomic 配置文件路径（用于代理/客户端/鉴权配置）')
+    parser.add_argument('--targets', default='jms',
+                        help='输出目标，逗号分隔(默认: jms，可选: jms,comicinfo,calibre)')
+    parser.add_argument('--overwrite', action='store_true', default=False,
+                        help='已存在元数据时仍重新拉取并覆盖')
+    parser.add_argument('--no-recursive', action='store_true', default=False,
+                        help='仅扫描目标目录及其直接子目录，不递归深层子目录')
+    parser.add_argument('--dry-run', action='store_true', default=False,
+                        help='仅预览识别结果与计划补写目录，不发网络请求也不写文件')
+    return parser
+
+
+def run_backfill_cli(argv, client=None):
+    """执行 `jms backfill-meta` 命令并返回报告字典。"""
+    from .metadata import backfill_tree_metadata
+
+    parser = build_backfill_parser()
     args = parser.parse_args(argv)
+    targets = [t.strip() for t in (args.targets or 'jms').split(',') if t.strip()] or ['jms']
+
+    jm_option = None
+    if args.option:
+        import jmcomic
+        jm_option = jmcomic.create_option(args.option)
+
+    def _on_progress(item):
+        st = item['status']
+        p = item['path']
+        if st == 'planned':
+            print(f'[预览] JM{item["jm_id"]} -> {p}')
+        elif st == 'ok':
+            print(f'[完成] JM{item["jm_id"]} -> {p}')
+        elif st == 'failed':
+            print(f'[失败] JM{item["jm_id"]} -> {p}: {item.get("error", "")}')
+
+    try:
+        report = backfill_tree_metadata(
+            args.path,
+            recursive=not args.no_recursive,
+            overwrite=args.overwrite,
+            dry_run=args.dry_run,
+            targets=targets,
+            jm_option=jm_option,
+            client=client,
+            on_progress=_on_progress,
+        )
+    except Exception as e:
+        parser.error(str(e))
+        return None
+
+    print('=' * 48)
+    print(f'扫描目录数 : {report["total_dirs"]}')
+    if report['dry_run']:
+        print(f'计划补写   : {len(report["planned"])}')
+    else:
+        print(f'补写成功   : {len(report["succeeded"])}')
+        print(f'补写失败   : {len(report["failed"])}')
+    print(f'已有跳过   : {len(report["skipped_exists"])}')
+    print(f'无ID跳过   : {len(report["skipped_no_id"])}')
+    print('=' * 48)
+    return report
+
+
+def main(argv=None):
+    import sys
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == 'backfill-meta':
+        run_backfill_cli(raw_argv[1:])
+        return
+
+    parser = build_parser()
+    args = parser.parse_args(raw_argv)
 
     try:
         server = build_server(args)

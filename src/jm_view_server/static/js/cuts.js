@@ -60,9 +60,43 @@
     $('retryCuts').disabled = on;
   }
 
+  function syncCutSelect(selectedId) {
+    const active = library.find(cut => cut.id === selectedId) || current;
+    $('cutSelectValue').textContent = active ? active.title : '';
+    $('cutSelectPanel').querySelectorAll('[role="menuitemradio"]').forEach(btn => {
+      btn.setAttribute('aria-checked', String(!!active && btn.dataset.id === active.id));
+    });
+  }
+
+  function closeCutMenu(restoreFocus) {
+    const panel = $('cutSelectPanel');
+    const trigger = $('cutSelect');
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus({preventScroll: true});
+  }
+
+  function openCutMenu(edge) {
+    const panel = $('cutSelectPanel');
+    const trigger = $('cutSelect');
+    if (!panel || !panel.children.length) return;
+    panel.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    const items = Array.from(panel.querySelectorAll('[role="menuitemradio"]'));
+    let target = items.find(btn => btn.getAttribute('aria-checked') === 'true') || items[0];
+    if (edge === 'first') target = items[0];
+    else if (edge === 'last') target = items[items.length - 1];
+    if (target) {
+      target.focus({preventScroll: true});
+      target.scrollIntoView({block: 'nearest'});
+    }
+  }
+
   function renderShelf() {
+    closeCutMenu(false);
     $('cutList').replaceChildren();
-    $('cutSelect').replaceChildren();
+    $('cutSelectPanel').replaceChildren();
     $('cutCount').textContent = library.length;
     library.forEach(cut => {
       const selected = cut.id === current.id;
@@ -75,8 +109,19 @@
       text.append(el('b', '', cut.title), el('small', '', cut.clips + ' 个片段 · ' + cut.pages + ' 页'));
       pick.append(art(cut.cover), text);
       $('cutList').appendChild(pick);
-      $('cutSelect').add(new Option(cut.title, cut.id, false, selected));
+
+      const menuItem = el('button', 'cuts-menu-item');
+      menuItem.type = 'button';
+      menuItem.setAttribute('role', 'menuitemradio');
+      menuItem.setAttribute('aria-checked', String(selected));
+      menuItem.dataset.id = cut.id;
+      const label = el('span', 'cuts-menu-item-label', cut.title);
+      const check = el('span', 'cuts-menu-item-check', '✓');
+      check.setAttribute('aria-hidden', 'true');
+      menuItem.append(label, check);
+      $('cutSelectPanel').appendChild(menuItem);
     });
+    syncCutSelect(current.id);
   }
 
   function tool(action, name, symbol, disabled) {
@@ -203,7 +248,7 @@
       render((await request('/api/cuts/' + id)).cut);
       viewport.scrollTop = 0;
     } catch (error) {
-      if (current) $('cutSelect').value = current.id;
+      if (current) syncCutSelect(current.id);
       showError(error);
     } finally { block(false); }
   }
@@ -267,7 +312,60 @@
   $('createEmptyCut').addEventListener('click', () => nameCut(false));
   $('renameCut').addEventListener('click', () => nameCut(true));
   $('retryCuts').addEventListener('click', load);
-  $('cutSelect').addEventListener('change', event => switchTo(event.target.value));
+  $('cutSelect').addEventListener('click', event => {
+    event.stopPropagation();
+    if ($('cutSelectPanel').hidden) openCutMenu();
+    else closeCutMenu(false);
+  });
+  $('cutSelect').addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      openCutMenu();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      openCutMenu('last');
+    }
+  });
+  $('cutSelectPanel').addEventListener('click', event => {
+    const item = event.target.closest('[role="menuitemradio"]');
+    if (!item) return;
+    closeCutMenu(true);
+    switchTo(item.dataset.id);
+  });
+  $('cutSelectPanel').addEventListener('keydown', event => {
+    const items = Array.from($('cutSelectPanel').querySelectorAll('[role="menuitemradio"]'));
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement);
+    if (event.key === 'Escape' || event.key === 'Esc') {
+      event.preventDefault();
+      closeCutMenu(true);
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = items[(idx + 1) % items.length];
+      next.focus({preventScroll: true});
+      next.scrollIntoView({block: 'nearest'});
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      const prev = items[(idx - 1 + items.length) % items.length];
+      prev.focus({preventScroll: true});
+      prev.scrollIntoView({block: 'nearest'});
+    } else if (event.key === 'Home') {
+      event.preventDefault();
+      items[0].focus({preventScroll: true});
+      items[0].scrollIntoView({block: 'nearest'});
+    } else if (event.key === 'End') {
+      event.preventDefault();
+      items[items.length - 1].focus({preventScroll: true});
+      items[items.length - 1].scrollIntoView({block: 'nearest'});
+    } else if (event.key === 'Tab') {
+      closeCutMenu(false);
+    }
+  });
+  document.addEventListener('click', event => {
+    if (!$('cutSelectPanel').hidden && !$('cutSelectWrap').contains(event.target)) {
+      closeCutMenu(false);
+    }
+  });
   $('cutList').addEventListener('click', event => {
     const button = event.target.closest('[data-id]');
     if (button) switchTo(button.dataset.id);

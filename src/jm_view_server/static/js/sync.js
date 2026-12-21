@@ -82,9 +82,33 @@
     try {
       if (allows('bookmarks')) {
         var effective = Object.assign({}, entries, pending);
-        var bookmarks = Object.keys(effective).filter(function(key) { return key.indexOf('bookmark:') === 0 && effective[key].value; }).map(function(key) { return effective[key].value; });
-        localStorage.setItem('plugin_jm_bookmarks', JSON.stringify(bookmarks));
-        if (typeof window.renderBookmarks === 'function') window.renderBookmarks();
+        var byKey = {};
+        var bookmarks = [];
+        Object.keys(effective).forEach(function(key) {
+          if (key.indexOf('bookmark:') !== 0) return;
+          byKey[key] = true;
+          if (effective[key] && effective[key].value) bookmarks.push(effective[key].value);
+        });
+        // 保留服务端因 ROOT_DIR 边界未纳管的跨盘本地收藏，已明确删除（tombstone）的记录不复活
+        localBookmarks.forEach(function(item) {
+          if (!item || typeof item.path !== 'string' || !item.path) return;
+          var key = 'bookmark:' + canonicalPath(item.path);
+          if (!byKey[key]) {
+            byKey[key] = true;
+            bookmarks.push(item);
+          }
+        });
+        bookmarks.sort(function(a, b) {
+          var ta = Date.parse(a && a.timestamp || '') || 0;
+          var tb = Date.parse(b && b.timestamp || '') || 0;
+          return tb - ta;
+        });
+        var nextJson = JSON.stringify(bookmarks);
+        var prevJson = localStorage.getItem('plugin_jm_bookmarks');
+        if (prevJson !== nextJson) {
+          localStorage.setItem('plugin_jm_bookmarks', nextJson);
+          if (typeof window.renderBookmarks === 'function') window.renderBookmarks();
+        }
       }
       preferenceNames.forEach(function(name) {
         var record = pending['preference:' + name] || entries['preference:' + name];
@@ -159,7 +183,21 @@
         if (!pending[change.key]) return;
         // The next edit can arrive after this acknowledgement but before refresh() finishes.
         var confirmed = accepted.entries && accepted.entries[change.key];
-        if (confirmed) entries[change.key] = confirmed;
+        if (confirmed) {
+          entries[change.key] = confirmed;
+          if (change.key.indexOf('bookmark:') === 0) {
+            localBookmarks = localBookmarks.filter(function(item) {
+              return !item || ('bookmark:' + canonicalPath(item.path)) !== change.key;
+            });
+          }
+        } else if (change.key.indexOf('bookmark:') === 0) {
+          localBookmarks = localBookmarks.filter(function(item) {
+            return !item || ('bookmark:' + canonicalPath(item.path)) !== change.key;
+          });
+          if (change.value && typeof change.value.path === 'string' && change.value.path) {
+            localBookmarks.unshift(change.value);
+          }
+        }
         if (JSON.stringify(pending[change.key].value) === JSON.stringify(change.value)) delete pending[change.key];
         else if (confirmed) pending[change.key].base_revision = confirmed.revision;
       });
@@ -177,6 +215,11 @@
   function setRecord(key, value) {
     if (applying || !allows(scope(key))) return;
     conflictNotice = false;
+    if (key.indexOf('bookmark:') === 0 && value === null) {
+      localBookmarks = localBookmarks.filter(function(item) {
+        return !item || ('bookmark:' + canonicalPath(item.path)) !== key;
+      });
+    }
     if (!pending[key] && Object.keys(pending).length >= 1000) { status = '待同步记录已满，请先重试'; signal(); return; }
     pending[key] = { value: value, base_revision: pending[key] ? pending[key].base_revision : entries[key] ? entries[key].revision : 0 };
     persist(); signal(); window.clearTimeout(setRecord.timer);

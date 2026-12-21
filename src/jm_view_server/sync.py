@@ -32,11 +32,16 @@ class SyncConflictError(ValueError):
         self.conflicts = conflicts
 
 
-def canonical_path(path):
+def normalize_display_path(path):
     if (not isinstance(path, str) or not path or len(path) > 4096
             or '\x00' in path or not os.path.isabs(path)):
         raise ValueError('需要有效的服务器绝对路径')
-    normalized = os.path.normcase(os.path.normpath(path))
+    normalized = os.path.normpath(path)
+    return normalized.replace('\\', '/') if os.name == 'nt' else normalized
+
+
+def canonical_path(path):
+    normalized = os.path.normcase(normalize_display_path(path))
     return normalized.replace('\\', '/') if os.name == 'nt' else normalized
 
 
@@ -72,9 +77,10 @@ def validate_entry(key, value):
             raise ValueError('无效的同步资料值')
         value = copy.deepcopy(value)
         if kind == 'bookmark':
-            value['path'] = canonical_path(value['path'])
-            if value['path'] != identity:
+            display_path = normalize_display_path(value['path'])
+            if canonical_path(display_path) != identity:
                 raise ValueError('收藏目录与资料键不一致')
+            value['path'] = display_path
             stamp = value['timestamp']
             if not isinstance(stamp, str) or len(stamp) > 64:
                 raise ValueError('无效的收藏时间')

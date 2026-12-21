@@ -4,12 +4,14 @@ import time
 import re
 
 from . import common
+from .metadata import MetadataStore, infer_jm_id_from_dirname, summarize_metadata
 
 
 class FileManager:
-    def __init__(self, default_path, current_path):
+    def __init__(self, default_path, current_path, metadata_store=None):
         self.default_path = default_path
         self.current_path = current_path
+        self.metadata_store = metadata_store or MetadataStore()
 
     @property
     def DRIVERS_LIST(self):
@@ -43,6 +45,19 @@ class FileManager:
 
         return images
 
+    _CHAPTER_DIR_RE = re.compile(
+        r'(?:第\s*\d+\s*[话話章回卷册集节篇]|'
+        r'(?:^|[\s_\-\[\(【])(?:ch|chap|chapter|ep|episode|vol|volume|part)\s*[._\-]?\s*\d+(?:$|[\s_\-\]\)】\D]))',
+        re.IGNORECASE,
+    )
+
+    @staticmethod
+    def natural_sort_key(name: str):
+        return [
+            (0, int(text)) if text.isdigit() else (1, text.lower())
+            for text in re.split(r'(\d+)', name or '')
+        ]
+
     @staticmethod
     def image_sort_key(filename):
         """Shared by the reader and the bounded discovery preview."""
@@ -66,6 +81,21 @@ class FileManager:
 
     def check_dir_can_open_jm_view(self, dirpath):
         return any(f for f in self.files_of_dir_safe(dirpath) if self.is_image_file(f))
+
+    def count_dir_images(self, dirpath):
+        return sum(1 for f in self.files_of_dir_safe(dirpath) if self.is_image_file(f))
+
+    def _list_readable_child_dirs(self, dirpath):
+        """返回直接子目录中含图片的章节目录列表（按名称自然升序）。"""
+        readable = []
+        for entry in self.files_of_dir_safe(dirpath):
+            sub_name = common.of_file_name(entry)
+            if not sub_name or sub_name.startswith('.'):
+                continue
+            if os.path.isdir(entry) and self.check_dir_can_open_jm_view(entry):
+                readable.append((sub_name, entry))
+        readable.sort(key=lambda pair: (self.natural_sort_key(pair[0]), pair[0].lower()))
+        return [entry for _, entry in readable]
 
     def build_one_path_info(self, file_path, dtype='', visited_links=None):
         jm_view, the_type = self.get_file_type(file_path)
@@ -134,16 +164,50 @@ class FileManager:
                 ),
                 'jm_view': False,
                 'first_img_url': '',
+                'local_image_count': 0,
+                'cover_thumb': '',
+                'first_readable_path': '',
+                'first_readable_quoted_path': '',
+                'chapter_count': 0,
             }
 
         quoted_path = quote(file_path)
         quoted_name = quote(name)
 
         first_img_url = ''
+        meta_summary = None
+        inferred_jm_id = None
+        local_image_count = 0
+        cover_thumb = ''
+        first_readable_path = ''
+        first_readable_quoted_path = ''
+        chapter_count = 0
         if jm_view and the_type == 'dir':
             imgs = self.get_jm_view_images(file_path)
+            local_image_count = len(imgs)
             if imgs:
                 first_img_url = imgs[0]
+                cover_thumb = imgs[0]['data_thumb']
+            meta_summary = summarize_metadata(
+                self.metadata_store.read_dir_metadata(file_path),
+                dirname=name,
+                local_image_count=local_image_count,
+            )
+            if meta_summary is None:
+                inferred_jm_id = infer_jm_id_from_dirname(name)
+        elif the_type == 'dir':
+            readable_children = self._list_readable_child_dirs(file_path)
+            if readable_children:
+                chapter_count = len(readable_children)
+                first_readable_path = readable_children[0]
+                first_readable_quoted_path = quote(first_readable_path)
+                first_imgs = self.get_jm_view_images(first_readable_path)
+                if first_imgs:
+                    cover_thumb = first_imgs[0]['data_thumb']
+            meta_summary = summarize_metadata(
+                self.metadata_store.read_dir_metadata(file_path),
+                dirname=name,
+            )
         elif the_type == 'file' and self.is_image_file(name):
             first_img_url = {
                 'filename': name,
@@ -181,22 +245,110 @@ class FileManager:
             'manage_quoted_path': quoted_path,
             'target_path': '',
             'jm_view': jm_view,
-            'first_img_url': first_img_url
+            'first_img_url': first_img_url,
+            'local_image_count': local_image_count,
+            'cover_thumb': cover_thumb,
+            'first_readable_path': first_readable_path,
+            'first_readable_quoted_path': first_readable_quoted_path,
+            'chapter_count': chapter_count,
+            'meta': meta_summary,
+            'inferred_jm_id': inferred_jm_id,
         }
 
-    def get_files_data(self, path, update_current=True):
+    def detect_default_sort(self, path, files=None):
+        """
+        判断目录默认排序：
+        - 含图片的漫画目录，或包含章节子目录的多话合集目录 -> ('name', 'asc')
+        - 通用顶层书架/混合目录 -> ('date', 'desc')
+        """
+        if self.check_dir_can_open_jm_view(path):
+            return 'name', 'asc'
+
+        items = files if files is not None else list(
+            filter(bool, map(self.build_one_path_info, self.files_of_dir_safe(path)))
+        )
+        dir_items = [f for f in items if f.get('type') == 'dir']
+        image_dirs = [f for f in dir_items if f.get('jm_view')]
+        other_dirs = [f for f in dir_items if not f.get('jm_view')]
+        if not image_dirs or other_dirs:
+            return 'date', 'desc'
+
+        album_ids = {
+            f['meta']['album_id']
+            for f in image_dirs
+            if isinstance(f.get('meta'), dict) and f['meta'].get('album_id')
+        }
+        inferred_ids = {
+            f['inferred_jm_id']
+            for f in image_dirs
+            if f.get('inferred_jm_id')
+        }
+        if len(album_ids) > 1 or len(album_ids | inferred_ids) > 1:
+            return 'date', 'desc'
+
+        has_multi_ep_meta = any(
+            isinstance(f.get('meta'), dict) and (f['meta'].get('episode_count') or 0) > 1
+            for f in image_dirs
+        )
+        if has_multi_ep_meta and len(album_ids) <= 1:
+            return 'name', 'asc'
+
+        chapter_named_count = sum(
+            1 for f in image_dirs if self._CHAPTER_DIR_RE.search(f.get('name', ''))
+        )
+        if len(image_dirs) >= 2 and chapter_named_count >= (len(image_dirs) + 1) // 2:
+            return 'name', 'asc'
+
+        is_default_root = (
+            os.path.normcase(os.path.abspath(path))
+            == os.path.normcase(os.path.abspath(self.default_path))
+        )
+        if not is_default_root and len(image_dirs) >= 2 and not inferred_ids and len(album_ids) <= 1:
+            return 'name', 'asc'
+
+        return 'date', 'desc'
+
+    def get_files_data_with_sort(self, path, update_current=True):
         files = list(filter(bool, map(self.build_one_path_info, self.files_of_dir_safe(path))))
         if update_current:
             self.current_path = path
-        files = self.sort_files(files)
+        sort_field, sort_dir = self.detect_default_sort(path, files)
+        files = self.sort_files(files, sort_field=sort_field, sort_dir=sort_dir)
+        return files, sort_field, sort_dir
+
+    def get_files_data(self, path, update_current=True):
+        files, _, _ = self.get_files_data_with_sort(path, update_current=update_current)
         return files
 
-    def sort_files(self, files: list):
-        def natural_key(item):
-            return [int(text) if text.isdigit() else text.lower()
-                    for text in re.split(r'(\d+)', item['name'])]
+    def sort_files(self, files: list, sort_field: str = 'date', sort_dir: str = 'desc'):
+        if sort_field == 'name':
+            reverse = (sort_dir == 'desc')
 
-        # Split into groups
+            def item_name_key(item):
+                name = item.get('name', '')
+                if item.get('type') == 'file':
+                    stem, ext = os.path.splitext(name)
+                    return (self.natural_sort_key(stem), ext.lower(), name.lower())
+                return (self.natural_sort_key(name), '', name.lower())
+
+            jm_dirs = []
+            other_dirs = []
+            other_files = []
+            for f in files:
+                if f.get('type') == 'dir':
+                    if f.get('jm_view'):
+                        jm_dirs.append(f)
+                    else:
+                        other_dirs.append(f)
+                else:
+                    other_files.append(f)
+
+            jm_dirs.sort(key=item_name_key, reverse=reverse)
+            other_dirs.sort(key=item_name_key, reverse=reverse)
+            other_files.sort(key=item_name_key, reverse=reverse)
+            return jm_dirs + other_dirs + other_files
+
+        # Split into groups (default date sort preserves existing ordering)
         jm_albums = []
         other_dirs = []
         other_files = []
@@ -210,9 +362,10 @@ class FileManager:
                 other_files.append(f)
 
         # Sort each group
-        jm_albums.sort(key=lambda x: x['mtime'], reverse=True)
-        other_dirs.sort(key=lambda x: x['mtime'], reverse=True)
-        other_files.sort(key=lambda x: x['mtime'], reverse=True)
+        reverse = (sort_dir != 'asc')
+        jm_albums.sort(key=lambda x: x['mtime'], reverse=reverse)
+        other_dirs.sort(key=lambda x: x['mtime'], reverse=reverse)
+        other_files.sort(key=lambda x: x['mtime'], reverse=reverse)
 
         return jm_albums + other_dirs + other_files
 

@@ -92,8 +92,15 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         # 设置登录密钥
         self.password = password
         self.file_manager = FileManager(default_path, current_path)
+        self.app.config['ROOT_DIR'] = os.path.abspath(default_path)
         self.extra = extra
         self.ip_whitelist = ip_whitelist
+
+        @self.app.context_processor
+        def inject_template_flags():
+            return {
+                'auth_enabled': bool(self.password),
+            }
         self.jm_option = jm_option
         if jm_option is not None:
             import queue
@@ -339,8 +346,43 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         self.app.add_url_rule('/api/sync/state', 'api_sync_state', self.api_sync_state,
                               methods=['GET', 'POST'])
 
+        # 漫画元数据读取与存量补写
+        self.app.add_url_rule('/api/metadata', 'api_metadata', self.api_metadata,
+                              methods=['GET'])
+        self.app.add_url_rule('/api/metadata/raw', 'api_metadata_raw', self.api_metadata_raw,
+                              methods=['GET'])
+        self.app.add_url_rule('/api/metadata/backfill', 'api_metadata_backfill',
+                              self.api_metadata_backfill, methods=['POST'])
+
+    def get_display_host(self, lan_ip_getter=None) -> str:
+        """
+        返回页眉/消息页展示的访问主机名（可直接拼 `:port`）：
+        - 显式绑定 `127.0.0.1` / `localhost` -> `127.0.0.1`
+        - 显式绑定 IPv6 回环 `::1` -> `[::1]`（保持 IPv6 可达）
+        - 其他情况返回局域网 IP（若为 IPv6 字面量同样加方括号）。
+        """
+        raw_host = self.extra.get('host') or self.app.config.get('SERVER_BIND_HOST') or ''
+        configured_host = str(raw_host).strip().lower()
+        stripped_host = configured_host.strip('[]')
+        if stripped_host in ('127.0.0.1', 'localhost'):
+            return '127.0.0.1'
+        if stripped_host == '::1':
+            return '[::1]'
+        if lan_ip_getter is not None:
+            host = lan_ip_getter()
+        else:
+            from .driver import get_lan_ip
+            host = get_lan_ip()
+        if isinstance(host, str) and ':' in host and not host.startswith('['):
+            return f'[{host}]'
+        return host
+
     def run(self, **kwargs):
         kwargs.setdefault('port', self.DEFAULT_PORT)
+        if kwargs.get('host'):
+            self.extra['host'] = kwargs['host']
+        if kwargs.get('port'):
+            self.extra['port'] = kwargs['port']
         if kwargs.get('use_reloader', kwargs.get('debug', self.app.debug)):
             # The child inherits this process-local key so reloads keep login cookies valid.
             if not os.environ.get('FLASK_SECRET_KEY'):
@@ -353,7 +395,8 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         from . import __version__
         return jsonify({
             'version': __version__,
-            'name': 'jm-view-server'
+            'name': 'jm-view-server',
+            'auth_enabled': bool(self.password),
         })
 
     def handle_img_overwrite(self, img_overwrite: dict):

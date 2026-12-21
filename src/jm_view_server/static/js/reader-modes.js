@@ -348,9 +348,38 @@ function doubleGroupElement(groupIndex) {
 }
 
 function scrollToDoubleGroup(groupIndex, behavior) {
-  var target = doubleGroupElement(groupIndex);
+  var target = doubleGroupElement(groupIndex) ||
+    stream.querySelector('.reader-double-blank[data-double-group="' + groupIndex + '"]');
   if (!target) return;
   target.scrollIntoView({ behavior: behavior || 'smooth', block: 'center' });
+}
+
+function stepDoubleGroup(delta) {
+  if (readerMode !== 'double') return;
+  if (!doubleGroups.length) rebuildDoubleGroups(activePageIndex, { scroll: false });
+  if (!doubleGroups.length) return;
+  var targetIdx = activeDoubleGroupIndex + delta;
+  if (targetIdx < 0) {
+    if (window.toast) toast('已经是第一页');
+    return;
+  }
+  if (targetIdx >= doubleGroups.length) {
+    if (isAutoNext && NEXT_DIR_PATH) showJumpCountdown();
+    else if (window.toast) toast('已经是最后一页');
+    return;
+  }
+  if (targetIdx < doubleGroups.length - 1 && typeof cancelJump === 'function') cancelJump();
+  var group = doubleGroups[targetIdx];
+  var preferred = group && group.pages.length ? group.anchor : activePageIndex;
+  setActiveDoubleGroup(targetIdx, preferred, true);
+  cancelReaderPageNavigation();
+  var reduced = window.jmvPrefersReducedMotion && window.jmvPrefersReducedMotion();
+  var nav = { index: preferred, timers: [] };
+  readerPageNavigation = nav;
+  scrollToDoubleGroup(targetIdx, reduced ? 'auto' : 'smooth');
+  nav.timers.push(setTimeout(function() {
+    if (readerPageNavigation === nav) cancelReaderPageNavigation();
+  }, reduced ? 80 : 600));
 }
 
 function updateDoubleGroupFromScroll() {
@@ -485,7 +514,7 @@ function showSingleReaderTip() {
     if (localStorage.getItem('jmv-onboarding-single-v1') === '1') return;
     localStorage.setItem('jmv-onboarding-single-v1', '1');
   } catch (e) {}
-  if (window.toast) toast('单页模式：点击图片左右翻页，按方向键翻页，按 ? 查看帮助', 'success');
+  if (window.toast) toast('单页模式：点击左右翻页，按方向键翻页，右键图片可收藏/旋转，按 ? 查看帮助', 'success');
 }
 
 function setReaderMode(mode, options) {

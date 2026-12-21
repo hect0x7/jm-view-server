@@ -7,6 +7,7 @@ from flask import render_template, send_from_directory
 from flask import request, session, redirect, flash, jsonify
 
 from ..driver import get_lan_ip
+from ..metadata import attach_episode_local_paths, infer_jm_id_from_dirname
 
 
 class PageRoutesMixin:
@@ -61,17 +62,27 @@ class PageRoutesMixin:
             return abort(404)
 
         print(f'jm_view: {path}')
+        images = self.file_manager.get_jm_view_images(path)
         next_dir = self.file_manager.get_next_dir(path)
         next_dir_path = quote(next_dir) if next_dir else ''
+        metadata = attach_episode_local_paths(
+            self.file_manager.metadata_store.read_dir_metadata(path),
+            path,
+            metadata_store=self.file_manager.metadata_store,
+        )
+        inferred_jm_id = infer_jm_id_from_dirname(common.of_file_name(path))
 
         return render_template(self.url_format(self.mobile_check(), "jm_view.html"),
                                data={
                                    'title': common.of_file_name(path),
                                    'full_path': path,
-                                   'images': self.file_manager.get_jm_view_images(path),
+                                   'images': images,
+                                   'dir_image_count': len(images),
                                    'openFromDir': quote(openFromDir),
                                    'next_dir_path': next_dir_path,
                                    'os_type': self._os_type(),
+                                   'metadata': metadata,
+                                   'inferred_jm_id': inferred_jm_id,
                                },
                                randomArg=self.url_random_arg())
 
@@ -167,13 +178,22 @@ class PageRoutesMixin:
         next_dir_path = quote(next_dir) if next_dir else ''
 
         images = self.file_manager.get_jm_view_images(path)
+        metadata = attach_episode_local_paths(
+            self.file_manager.metadata_store.read_dir_metadata(path),
+            path,
+            metadata_store=self.file_manager.metadata_store,
+        )
+        title = common.of_file_name(path)
 
         return jsonify({
             'status': 'ok',
-            'title': common.of_file_name(path),
+            'title': title,
             'full_path': path,
             'images': images,
-            'next_dir_path': next_dir_path
+            'dir_image_count': len(images),
+            'next_dir_path': next_dir_path,
+            'metadata': metadata,
+            'inferred_jm_id': infer_jm_id_from_dirname(title) or '',
         })
 
     def index(self):
@@ -202,15 +222,31 @@ class PageRoutesMixin:
                 self.url_format(self.mobile_check(), "download_error.html"),
                 filename=path, randomArg=self.url_random_arg()), 404
 
+        files_data, default_sort_field, default_sort_dir = self.file_manager.get_files_data_with_sort(path)
+        current_meta = attach_episode_local_paths(
+            self.file_manager.metadata_store.read_dir_metadata(path),
+            path,
+            metadata_store=self.file_manager.metadata_store,
+        )
+        display_host = self.get_display_host(get_lan_ip)
+        port = self.extra.get('port', self.DEFAULT_PORT)
         return render_template(self.url_format(self.mobile_check(), "index.html"),
                                data={
-                                   "files": self.file_manager.get_files_data(path),
+                                   "files": files_data,
                                    "drivers": self.file_manager.DRIVERS_LIST,
                                    "currentPath": path,
                                    "defaultPath": self.file_manager.default_path,
-                                   "lan_ip": get_lan_ip(),
-                                   "port": self.extra.get('port', self.DEFAULT_PORT),
-                                   "os_type": self._os_type()
+                                   "lan_ip": display_host,
+                                   "port": port,
+                                   "server_addr": f"{display_host}:{port}",
+                                   "lan_url": f"http://{display_host}:{port}",
+                                   "os_type": self._os_type(),
+                                   "default_sort_field": default_sort_field,
+                                   "default_sort_dir": default_sort_dir,
+                                   "auth_enabled": bool(self.password),
+                                   "currentMeta": current_meta,
+                                   "currentCanJmView": self.file_manager.check_dir_can_open_jm_view(path),
+                                   "currentDirImageCount": self.file_manager.count_dir_images(path),
                                },
                                randomArg=self.url_random_arg())
 
@@ -276,7 +312,8 @@ class PageRoutesMixin:
             # 确保目录存在且文件在该目录下
             if os.path.exists(directory) and filename in os.listdir(directory):
                 # 发送文件 参数：路径，文件名
-                return send_from_directory(directory, filename)
+                as_attachment = request.args.get('download') == '1'
+                return send_from_directory(directory, filename, as_attachment=as_attachment)
             else:
                 # 否则返回错误页面
                 device_isMobile = self.mobile_check()

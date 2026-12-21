@@ -1,7 +1,7 @@
 <!--suppress HtmlWrongAttributeValue, HtmlUnknownAttribute, HtmlUnknownTarget, HtmlUnknownTag -->
 {% macro video_icon() %}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4z"/></svg>{% endmacro %}
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN"{% if auth_enabled is defined %} data-auth-enabled="{{ '1' if auth_enabled else '0' }}"{% endif %}>
 
 <head>
     <meta charset="UTF-8" />
@@ -69,7 +69,11 @@
     <!-- 主内容区 -->
     <div class="main">
         <!-- 顶栏 -->
-        <div class="topbar">
+        <div class="topbar topbar-browser">
+            <!-- 移动端返回上级按钮（桌面端由路径导航栏提供，此处隐藏） -->
+            <button type="button" class="mobile-top-btn" id="mobileBackBtn" onclick="goBack()" title="上级目录" aria-label="上级目录">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
             <!-- 面包屑（承载 #currentPathText，支持点击手输路径） -->
             <div class="crumbs-container" style="flex: 1; min-width: 0; display: flex; align-items: center;">
                 <nav class="crumbs" id="crumbsView" onclick="enablePathEdit()" style="cursor: pointer;" title="点击可手动输入路径跳转">
@@ -84,6 +88,73 @@
                 <input type="text" id="crumbsInput" class="crumbs-input" style="display: none; max-width: 600px;" placeholder="输入绝对路径，按回车跳转..." onkeydown="handleCrumbsKey(event)" onblur="disablePathEdit()">
             </div>
             <div class="spacer"></div>
+            <!-- 移动端收起更多工具与位置面板（桌面端隐藏） -->
+            <div class="mobile-tools-wrap" id="mobileToolsWrap">
+                <button type="button" class="mobile-top-btn" id="mobileToolsBtn" title="更多操作与位置" aria-label="更多操作与位置" aria-expanded="false" aria-controls="mobileToolsPanel">
+                    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.9"/><circle cx="12" cy="12" r="1.9"/><circle cx="19" cy="12" r="1.9"/></svg>
+                </button>
+                <div class="mobile-tools-panel jmv-popover" id="mobileToolsPanel" role="menu" aria-labelledby="mobileToolsBtn" hidden>
+                    <div class="mobile-tools-group">
+                        <div class="mobile-tools-title">位置与导航</div>
+                        <button type="button" class="mobile-tools-item" onclick="changeDir(browserConfig.defaultPath)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3zM9 20v-7h6v7"/></svg>
+                            <span>回到共享目录</span>
+                        </button>
+                        {% if data.drivers %}
+                        <div class="mobile-drivers-row" role="group" aria-label="切换驱动器">
+                            {% for driver in data.drivers %}
+                            <a href="javascript:" class="driver-pill" location="{{ driver }}">{{ driver }}</a>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        <div id="mobileRecentSection" class="mobile-recent-section" hidden>
+                            <div class="mobile-tools-subtitle">最近浏览</div>
+                            <div id="mobileRecentList" class="mobile-recent-list"></div>
+                        </div>
+                    </div>
+                    <div class="mobile-tools-group">
+                        <div class="mobile-tools-title">常用功能</div>
+                        <button type="button" class="mobile-tools-item" id="mobileBlindboxBtn">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.2" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.2" fill="currentColor"/></svg>
+                            <span>抽盲盒</span>
+                        </button>
+                        <button type="button" class="mobile-tools-item" id="mobileSelectMenuBtn" onclick="toggleSelectMode()">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 2 2 4-4"/><path d="m3 17 2 2 4-4"/><path d="M13 7h8"/><path d="M13 12h8"/><path d="M13 17h8"/></svg>
+                            <span>多选批量操作</span>
+                        </button>
+                        <button type="button" class="mobile-tools-item" onclick="toggleBookmarks()">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21 12 16.5 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>
+                            <span>收藏目录</span>
+                        </button>
+                        <button type="button" class="mobile-tools-item" onclick="createFolder()">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3zM9 13h6M12 10v6"/></svg>
+                            <span>新建文件夹</span>
+                        </button>
+                        <button type="button" class="mobile-tools-item" onclick="openBatchBackfillModal(this)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 10h6"/><path d="M12 7v6"/></svg>
+                            <span>批量补全漫画信息</span>
+                        </button>
+                        <button type="button" class="mobile-tools-item" data-open-favorites-export>
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><circle cx="8" cy="10" r="1.2"/><path d="m3 17 4-4 4 4 3-3 5 5M14 10l7-7m-5 0h5v5"/></svg>
+                            <span>导出收藏图</span>
+                        </button>
+                    </div>
+                    <div class="mobile-tools-group">
+                        <div class="mobile-tools-title">外观与连接</div>
+                        <button type="button" class="mobile-tools-item" id="mobileMenuThemeBtn">
+                            <span class="mobile-tools-item-ico" id="mobileMenuThemeIco" aria-hidden="true"></span>
+                            <span id="mobileMenuThemeLabel">切换浅色模式</span>
+                        </button>
+                        <button type="button" class="mobile-tools-item" onclick="copyAddr('http://{{ data.lan_ip }}:{{ data.port }}')">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                            <span>复制访问地址</span>
+                            <span class="mobile-tools-meta">{{ data.lan_ip }}:{{ data.port }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+            <!-- 移动端快捷深浅主题切换（桌面及首页移动端均隐藏，由对应入口承接） -->
+            <button type="button" class="mobile-theme-toggle theme-toggle" id="mobileThemeToggle" role="switch" aria-checked="false" aria-label="切换深色模式" title="切换深色模式" onclick="toggleTheme(this)"><span class="knob" aria-hidden="true"></span></button>
             <!-- 可复制地址 pill -->
             <button type="button" class="addr-pill" onclick="copyAddr('http://{{ data.lan_ip }}:{{ data.port }}')" title="点击复制服务器地址" aria-label="复制局域网访问地址 http://{{ data.lan_ip }}:{{ data.port }}">
                 <span class="dot" id="netIco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-2a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v2"/></svg></span>
@@ -122,7 +193,7 @@
                         <div id="recentList"></div>
                     </div>
                 </div>
-                <button type="button" class="btn btn-outline blindbox-current" id="blindboxCurrent"
+                <button type="button" class="btn btn-ghost blindbox-current" id="blindboxCurrent"
                         aria-haspopup="dialog" aria-controls="blindboxDialog" aria-expanded="false"
                         title="从当前目录及子目录随机试读" aria-label="从当前目录抽盲盒">
                     <span data-browser-icon="dice" aria-hidden="true"></span>抽盲盒
@@ -135,13 +206,16 @@
                                 aria-label="更多文件操作" aria-expanded="false" aria-controls="browserMorePanel">
                             操作<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                         </button>
-                        <div id="browserMorePanel" class="browser-more-panel" role="group" aria-labelledby="browserMoreBtn" hidden>
+                        <div id="browserMorePanel" class="browser-more-panel jmv-popover" role="group" aria-labelledby="browserMoreBtn" hidden>
                             <button type="button" onclick="createFolder()" title="在当前目录新建文件夹" aria-label="新建文件夹">
                                 <span id="mkdirIco"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3zM9 13h6M12 10v6"/></svg></span> 新建文件夹
                             </button>
                             <a href="/upload_file?path={{ data.currentPath|urlencode }}" id="uploadLink" title="上传到当前目录" aria-label="上传到当前目录" data-jmv-upload-link>
                                 <span id="uploadIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg></span> 上传到当前目录
                             </a>
+                            <button type="button" id="batchBackfillMenuBtn" onclick="openBatchBackfillModal(this)" title="扫描当前目录及子目录并批量补全漫画信息" aria-label="批量补全漫画信息">
+                                <span aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/><path d="M9 10h6"/><path d="M12 7v6"/></svg></span> 批量补全漫画信息
+                            </button>
                         </div>
                     </div>
                     <div class="browser-more">
@@ -149,7 +223,7 @@
                                 aria-label="图片收藏" aria-expanded="false" aria-controls="browserFavoritesPanel">
                             收藏<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
                         </button>
-                        <div id="browserFavoritesPanel" class="browser-more-panel" role="group" aria-labelledby="browserFavoritesBtn" hidden>
+                        <div id="browserFavoritesPanel" class="browser-more-panel jmv-popover" role="group" aria-labelledby="browserFavoritesBtn" hidden>
                             <a href="/favorites" aria-label="收藏图片" title="收藏图片"><span data-favorite-icon="favoriteImages" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg></span> 收藏图片</a>
                             <button type="button" data-open-favorites-export aria-label="导出收藏图" title="导出收藏图"><span data-favorite-icon="export" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><circle cx="8" cy="10" r="1.2"/><path d="m3 17 4-4 4 4 3-3 5 5M14 10l7-7m-5 0h5v5"/></svg></span> 导出收藏图</button>
                         </div>
@@ -157,14 +231,14 @@
                 </div>
                 <div class="browser-shortcuts" role="group" aria-label="常用操作">
                     <button type="button" class="btn btn-ghost btn-icon" id="selectModeBtn" onclick="toggleSelectMode()" title="多选批量操作" aria-label="多选批量操作" aria-pressed="false">
-                        <span id="selectIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3.5"/><path d="m8 12 3 3 5.5-6"/></svg></span>
+                        <span id="selectIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 7 2 2 4-4"/><path d="m3 17 2 2 4-4"/><path d="M13 7h8"/><path d="M13 12h8"/><path d="M13 17h8"/></svg></span>
                     </button>
                     {% set open_label = '在访达中打开' if data.os_type == 'mac' else ('在资源管理器中打开' if data.os_type == 'windows' else '打开当前文件夹') %}
                     <button type="button" class="btn btn-ghost btn-icon" id="openCurrentDirBtn" onclick="openDir(encodeURIComponent(getCurPath()), false)" title="{{ open_label }}" aria-label="{{ open_label }}">
-                        <span id="openCurIco" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17V5h6l2 2h9v3M3 17l3-6h16l-4 9H3z"/></svg></span>
+                        <span id="openCurIco" aria-hidden="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h3"/><path d="M16 4h5v5"/><path d="M14 11 21 4"/></svg></span>
                     </button>
                     <button type="button" class="btn btn-ghost btn-icon" id="bookmarksBtn" onclick="toggleBookmarks()" title="收藏目录" aria-label="收藏目录" aria-expanded="false" aria-controls="bookmarks-drawer">
-                        <span id="starIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10H3z"/><path d="M13 10h5v7l-2.5-1.7L13 17z"/></svg></span>
+                        <span id="starIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21 12 16.5 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg></span>
                     </button>
                 </div>
             </div>
@@ -173,29 +247,91 @@
         <!-- 内容区 -->
         <div class="content">
             <div class="content-narrow">
-                <!-- 标题行：左侧标题 + 右侧视图切换（合并，消除中间空白） -->
+                <!-- 标题行：左侧标题 + 搜索、筛选、排序与视图切换 -->
                 <div class="page-head">
                     <div class="page-head-text">
                         <h1>文件浏览</h1>
-                        <p>浏览本地目录，含图片的文件夹可进入看本模式</p>
                     </div>
-                    <!-- 搜索/过滤框：实时按文件名过滤当前目录 -->
+                    <!-- 搜索/过滤框：实时按文件名、作者、标签或编号过滤当前目录 -->
                     <div class="filter-box">
                         <span class="filter-ico" id="filterIco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg></span>
-                        <input type="text" id="fileFilter" placeholder="过滤当前目录…" autocomplete="off" />
+                        <input type="text" id="fileFilter" placeholder="搜索名称，支持 作者: / 标签: / 编号:" autocomplete="off" />
                         <button type="button" class="filter-clear" id="filterClear" hidden title="清空过滤" aria-label="清空过滤"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
                     </div>
+                    <button type="button" class="meta-filter-toggle" id="metaFilterToggle" hidden
+                            aria-expanded="false" aria-controls="metaFilterBar" title="按作者或标签筛选">
+                        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18l-7 8v5l-4 2v-7L3 5z"/></svg>
+                        <span>筛选</span>
+                        <span class="meta-filter-toggle-badge" id="metaFilterToggleBadge" hidden></span>
+                    </button>
+                    <div class="sort-menu-wrap" id="sortMenuWrap">
+                        <button type="button" id="sortMenuBtn" class="sort-menu-btn"
+                                aria-haspopup="menu" aria-expanded="false" aria-controls="sortMenuPanel"
+                                aria-label="排序方式" title="排序方式">
+                            <span class="sort-menu-label" id="sortMenuLabel">日期 ↓</span>
+                            <svg class="sort-menu-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                        </button>
+                        <div id="sortMenuPanel" class="jmv-popover sort-menu-panel" role="menu" aria-labelledby="sortMenuBtn" hidden>
+                            <button type="button" class="jmv-menu-item" role="menuitemradio" aria-checked="false" data-sort-value="name:asc"><span>名称 ↑</span><span class="jmv-menu-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="jmv-menu-item" role="menuitemradio" aria-checked="false" data-sort-value="name:desc"><span>名称 ↓</span><span class="jmv-menu-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="jmv-menu-item" role="menuitemradio" aria-checked="true" data-sort-value="date:desc"><span>日期 ↓</span><span class="jmv-menu-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="jmv-menu-item" role="menuitemradio" aria-checked="false" data-sort-value="date:asc"><span>日期 ↑</span><span class="jmv-menu-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="jmv-menu-item" role="menuitemradio" aria-checked="false" data-sort-value="size:desc"><span>大小 ↓</span><span class="jmv-menu-check" aria-hidden="true">✓</span></button>
+                            <button type="button" class="jmv-menu-item" role="menuitemradio" aria-checked="false" data-sort-value="size:asc"><span>大小 ↑</span><span class="jmv-menu-check" aria-hidden="true">✓</span></button>
+                        </div>
+                    </div>
+                    <button class="column-operations-toggle" id="columnOperationsToggle" type="button"
+                            role="switch" aria-checked="true" aria-label="在分栏每行显示快捷操作按钮"
+                            title="在分栏每行显示快捷操作按钮">
+                        <span>行按钮</span><i aria-hidden="true"></i>
+                    </button>
                     <div class="segmented" id="seg">
                         <button class="on" data-v="list" id="segList" title="列表视图" aria-label="列表视图" aria-pressed="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
                         <button data-v="grid" id="segGrid" title="网格视图" aria-label="网格视图" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg></button>
                         <button data-v="column" id="segColumn" title="分栏视图" aria-label="分栏视图" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg></button>
                     </div>
-                    <button class="column-operations-toggle" id="columnOperationsToggle" type="button"
-                            role="switch" aria-checked="true" aria-label="显示分栏操作入口"
-                            title="显示分栏操作入口">
-                        <span>操作</span><i aria-hidden="true"></i>
-                    </button>
+                    <!-- 移动端紧凑视图切换（桌面端隐藏，避免三切控件换行占一整排） -->
+                    <div class="mobile-view-wrap" id="mobileViewWrap">
+                        <button type="button" class="mobile-view-btn" id="mobileViewBtn" title="切换视图" aria-label="切换视图" aria-expanded="false" aria-controls="mobileViewPanel">
+                            <span id="mobileViewBtnIco" aria-hidden="true"></span>
+                        </button>
+                        <div class="mobile-view-panel jmv-popover" id="mobileViewPanel" role="menu" aria-labelledby="mobileViewBtn" hidden>
+                            <button type="button" class="mobile-view-option" data-mobile-view="list" role="menuitemradio" aria-checked="true">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+                                <span>列表视图</span>
+                                <i class="mobile-view-check" aria-hidden="true">✓</i>
+                            </button>
+                            <button type="button" class="mobile-view-option" data-mobile-view="grid" role="menuitemradio" aria-checked="false">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+                                <span>网格视图</span>
+                                <i class="mobile-view-check" aria-hidden="true">✓</i>
+                            </button>
+                            <button type="button" class="mobile-view-option" data-mobile-view="column" role="menuitemradio" aria-checked="false">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
+                                <span>分栏视图</span>
+                                <i class="mobile-view-check" aria-hidden="true">✓</i>
+                            </button>
+                            <div class="mobile-view-divider" id="mobileColumnOpsDivider" hidden></div>
+                            <button type="button" class="mobile-view-option" id="mobileColumnOpsBtn" role="menuitemcheckbox" aria-checked="true" hidden>
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1.5"/><circle cx="6" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/></svg>
+                                <span>分栏显示行按钮</span>
+                                <i class="mobile-view-check" aria-hidden="true">✓</i>
+                            </button>
+                        </div>
+                    </div>
                 </div>
+
+                <!-- 元数据快捷筛选栏（当前目录存在带元数据的漫画时由脚本自动填充显示） -->
+                <div class="meta-filter-bar" id="metaFilterBar" hidden aria-label="按作者或标签筛选"></div>
+
+                <!-- 当前目录漫画元数据卡片（进入含元数据文件的目录时展示） -->
+                <section class="dir-meta-card" id="dirMetaCard" aria-label="当前目录漫画信息"{% if not data.currentMeta %} hidden{% endif %}></section>
+                <script id="currentDirMetaConfig" type="application/json">{{ {
+                    'path': data.currentPath,
+                    'canJmView': data.currentCanJmView|default(false),
+                    'dirImageCount': data.currentDirImageCount|default(0),
+                    'metadata': data.currentMeta|default(None)
+                } | tojson }}</script>
 
                 <!-- 列表视图 -->
                 <div class="list-view">
@@ -214,9 +350,19 @@
                     <!-- 文件列表体 -->
                     <div class="file-list-body">
                         {% for file in data.files %}
-                        <div class="file-item{% if file.first_img_url and file.first_img_url != '' %} has-preview{% endif %}"
+                        {% set has_first_img = file.first_img_url and file.first_img_url != '' %}
+                        {% set cover_src = (file.first_img_url.data_thumb or file.first_img_url.data_original) if has_first_img else (file.cover_thumb or '') %}
+                        {% set can_read = (file.jm_view and ('dir' in file.type or file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff')))) or (file.first_readable_path and 'dir' in file.type) %}
+                        {% set read_quoted_path = file.quoted_path if file.jm_view else ((file.first_readable_path|urlencode) if file.first_readable_path else '') %}
+                        {% set show_chapter_pill = file.chapter_count and file.chapter_count > 0 and (not file.meta or not file.meta.stats_label or '话' not in file.meta.stats_label) %}
+                        {% set local_diff = file.meta and file.local_image_count and file.meta.page_count and (file.local_image_count != file.meta.page_count) and (not file.meta.stats_label or '张' not in file.meta.stats_label) %}
+                        <div class="file-item{% if cover_src %} has-preview{% endif %}{% if file.meta %} has-jm-meta{% if not file.meta.is_jm_source %} is-external-meta{% endif %}{% endif %}"
                              data-type="{{ 'dir' if 'dir' in file.type else 'file' }}"
                              data-name="{{ file.name }}"
+                             data-meta-authors="{{ (file.meta.authors|join(', ')) if file.meta else '' }}"
+                             data-meta-tags="{{ (file.meta.tags|join(', ')) if file.meta else '' }}"
+                             data-meta-id="{{ file.meta.album_id if file.meta else (file.inferred_jm_id or '') }}"
+                             data-meta-title="{{ file.meta.display_title if file.meta else '' }}"
                              type="{{ file.jm_view }}"
                              onclick="handleFileItemClick(event, this)">
 
@@ -232,16 +378,66 @@
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1.1l2-2A5 5 0 0 0 12 4l-1.1 1.1"/><path d="M14 11a5 5 0 0 0-7.1-.1l-2 2A5 5 0 0 0 12 20l1.1-1.1"/></svg>
                                     {% elif 'dir' in file.type %}
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
-                                    {% elif file.first_img_url and file.first_img_url.thumbnail_source == 'system' %}
+                                    {% elif has_first_img and file.first_img_url.thumbnail_source == 'system' %}
                                     {{ video_icon() }}
                                     {% else %}
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
                                     {% endif %}
                                  </div>
                                 <div class="file-entry-text">
+                                    {% if file.meta %}
+                                    <div class="jm-list-title-row">
+                                        <a href="{{ file.href }}" class="file-link jm-formal-title"
+                                           title="{{ file.meta.display_title }}{% if file.meta.display_title != file.name %} ({{ file.name }}){% endif %}"
+                                           dirname="{{ file.name }}"
+                                           path="{{ file.quoted_path }}">{{ file.meta.display_title }}</a>
+                                    </div>
+                                    <div class="meta-summary-row">
+                                        <span class="jm-id-group"><span class="jm-stamp{% if not file.meta.is_jm_source %} is-external{% endif %}" title="元数据来源：{{ file.meta.filename }}">{{ file.meta.stamp_label }}</span>{% if file.meta.album_id %} <span class="meta-id-text" title="JM{{ file.meta.album_id }}">{{ file.meta.album_id }}</span>{% endif %}</span>
+                                        {% if file.meta.format_badge %}
+                                        <span class="meta-fmt-tag" title="元数据文件：{{ file.meta.filename }}">{{ file.meta.format_badge }}</span>
+                                        {% endif %}
+                                        {% if show_chapter_pill %}
+                                        <span class="collection-chapter-pill">共 {{ file.chapter_count }} 话</span>
+                                        {% endif %}
+                                        {% for author in file.meta.authors[:2] %}
+                                        <button type="button" class="meta-chip meta-chip-author" data-meta-filter="{{ author }}" data-meta-kind="author" title="按作者筛选: {{ author }}">{{ author }}</button>
+                                        {% endfor %}
+                                        {% for tag in file.meta.tags[:3] %}
+                                        <button type="button" class="meta-chip meta-chip-tag" data-meta-filter="{{ tag }}" data-meta-kind="tag" title="按标签筛选: {{ tag }}">{{ tag }}</button>
+                                        {% endfor %}
+                                        {% if file.meta.tags|length > 3 %}
+                                        <span class="meta-chip meta-chip-more" title="{{ file.meta.tags[3:]|join(', ') }}">+{{ file.meta.tags|length - 3 }}</span>
+                                        {% endif %}
+                                    </div>
+                                    {% elif file.jm_view and 'dir' in file.type and file.inferred_jm_id %}
+                                    <div class="jm-list-title-row">
+                                        <a href="{{ file.href }}" class="file-link"
+                                           dirname="{{ file.name }}"
+                                           path="{{ file.quoted_path }}">{{ file.name }}</a>
+                                    </div>
+                                    <div class="file-pending-row">
+                                        {% if show_chapter_pill %}
+                                        <span class="collection-chapter-pill">共 {{ file.chapter_count }} 话</span>
+                                        {% endif %}
+                                        <button type="button" class="pending-meta-pill"
+                                                data-pending-backfill data-path="{{ file.quoted_path }}" data-name="{{ file.name }}" data-jm-id="{{ file.inferred_jm_id }}"
+                                                title="识别到编号 JM{{ file.inferred_jm_id }}，点击补全漫画信息">补全信息</button>
+                                    </div>
+                                    {% elif show_chapter_pill %}
+                                    <div class="jm-list-title-row">
+                                        <a href="{{ file.href }}" class="file-link"
+                                           dirname="{{ file.name }}"
+                                           path="{{ file.quoted_path }}">{{ file.name }}</a>
+                                    </div>
+                                    <div class="file-pending-row">
+                                        <span class="collection-chapter-pill">共 {{ file.chapter_count }} 话</span>
+                                    </div>
+                                    {% else %}
                                     <a href="{{ file.href }}" class="file-link"
                                        dirname="{{ file.name }}"
                                        path="{{ file.quoted_path }}">{{ file.name }}</a>
+                                    {% endif %}
                                     {% if file.is_link %}
                                     {% if file.link_broken %}
                                     <div class="link-target" title="{{ file.target_path }}"><b>目标失效</b>{{ file.target_path }}</div>
@@ -253,18 +449,31 @@
                             </div>
 
                             <!-- 大小列 -->
-                            <div class="text-sm size-col">
-                                <span class="size-text">{{ file.size }}</span>
+                            <div class="text-sm size-col" data-raw-size="{{ file.size }}">
+                                {% if local_diff %}
+                                <span class="size-text jm-stats-text" title="本目录 {{ file.local_image_count }} 张 · 全书 {{ file.meta.page_count }} 页">本目录 {{ file.local_image_count }} 张 · 全书 {{ file.meta.page_count }}P</span>
+                                {% elif file.meta and file.meta.stats_label %}
+                                <span class="size-text jm-stats-text" title="{{ '文件夹' if file.size == '<DIR>' else file.size }}">{{ file.meta.stats_label }}</span>
+                                {% elif file.chapter_count and file.chapter_count > 0 %}
+                                <span class="size-text jm-stats-text">共 {{ file.chapter_count }} 话</span>
+                                {% elif file.size == '<DIR>' and file.local_image_count and file.local_image_count > 0 %}
+                                <span class="size-text">{{ file.local_image_count }} 张</span>
+                                {% else %}
+                                <span class="size-text">{{ '文件夹' if file.size == '<DIR>' else file.size }}</span>
+                                {% endif %}
+                                {% if file.ctime %}
+                                <span class="mobile-row-date" title="{{ file.ctime }}">{{ file.ctime[:10] }}</span>
+                                {% endif %}
                             </div>
 
                             <!-- 日期列 -->
-                            <div class="text-sm date-col">{{ file.ctime }}</div>
+                            <div class="text-sm date-col" data-raw-date="{{ file.ctime }}" title="{{ file.ctime }}">{{ file.ctime[:16] if file.ctime else '' }}</div>
 
                             <div class="file-action-col">
-                                {# 看本功能：允许图片文件夹及单个图片文件 #}
-                                {% if file.jm_view and ('dir' in file.type or file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'))) %}
+                                {# 看本功能：允许图片文件夹、多话合集根目录及单个图片文件 #}
+                                {% if can_read %}
                                 <a href="javascript:" class="action-btn"
-                                   onclick="openJmView('{{ file.quoted_path }}', '{{ file.type }}')">
+                                   onclick="openJmView('{{ read_quoted_path }}', '{{ file.type }}')">
                                     <span class="eye-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.1 12.35a1 1 0 0 1 0-.7C3.5 8.1 6.9 5.5 12 5.5s8.5 2.6 9.9 6.15a1 1 0 0 1 0 .7C20.5 15.9 17.1 18.5 12 18.5s-8.5-2.6-9.9-6.15Z"/><circle cx="12" cy="12" r="3"/></svg></span> 看本
                                 </a>
                                 {% endif %}
@@ -272,10 +481,12 @@
                                 <div class="more-menu">
                                     <button type="button" class="more-btn" title="更多操作" aria-label="{{ file.name }} 的更多操作" aria-expanded="false"
                                             onclick="toggleMoreMenu(event, this)"><span class="more-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></span></button>
-                                    <div class="more-dropdown">
+                                    <div class="more-dropdown jmv-popover">
                                         {% if file.jm_view and 'dir' in file.type %}
                                         <a href="javascript:" class="more-item"
                                            data-more-action="download" data-path="{{ file.quoted_path }}">打包下载</a>
+                                        <a href="javascript:" class="more-item"
+                                           data-more-action="backfill-meta" data-path="{{ file.quoted_path }}" data-name="{{ file.name }}" data-jm-id="{{ (file.meta.photo_id or file.meta.album_id) if file.meta else (file.inferred_jm_id or '') }}">{{ '更新漫画信息' if file.meta else '补全漫画信息' }}</a>
                                         {% endif %}
                                         <a href="javascript:" class="more-item"
                                            data-more-action="rename" data-manage-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}">重命名</a>
@@ -291,13 +502,13 @@
 
                             <!-- 预览列 -->
                             <div class="preview-col">
-                                {% if file.first_img_url and file.first_img_url != '' %}
-                                <img {% if loop.index <= 4 %}src{% else %}data-thumb-src{% endif %}="{{ file.first_img_url.data_thumb or file.first_img_url.data_original }}"
+                                {% if cover_src %}
+                                <img {% if loop.index <= 4 %}src{% else %}data-thumb-src{% endif %}="{{ cover_src }}"
                                      class="preview-img"
                                      loading="lazy"
                                      alt=""
-                                     decoding="async"{% if file.first_img_url.thumbnail_source == 'system' %} data-system-thumbnail onerror="if(window.JmvRetrySystemThumbnail){window.JmvRetrySystemThumbnail(this)}else{this.hidden=true;this.parentElement.classList.add('thumbnail-failed');this.dataset.thumbnailPending='true'}"{% endif %}>
-                                {% if file.first_img_url.thumbnail_source == 'system' %}<span class="video-thumbnail-fallback" aria-hidden="true">{{ video_icon() }}</span>{% endif %}
+                                     decoding="async"{% if has_first_img and file.first_img_url.thumbnail_source == 'system' %} data-system-thumbnail onerror="if(window.JmvRetrySystemThumbnail){window.JmvRetrySystemThumbnail(this)}else{this.hidden=true;this.parentElement.classList.add('thumbnail-failed');this.dataset.thumbnailPending='true'}"{% endif %}>
+                                {% if has_first_img and file.first_img_url.thumbnail_source == 'system' %}<span class="video-thumbnail-fallback" aria-hidden="true">{{ video_icon() }}</span>{% endif %}
                                 {% endif %}
                             </div>
                         </div>
@@ -310,20 +521,32 @@
                 <!-- 网格视图 -->
                 <div class="grid-view">
                     {% for file in data.files %}
-                    <div class="card-item file-item rise"
+                    {% set has_first_img = file.first_img_url and file.first_img_url != '' %}
+                    {% set cover_src = (file.first_img_url.data_thumb or file.first_img_url.data_original) if has_first_img else (file.cover_thumb or '') %}
+                    {% set can_read = (file.jm_view and ('dir' in file.type or file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff')))) or (file.first_readable_path and 'dir' in file.type) %}
+                    {% set read_quoted_path = file.quoted_path if file.jm_view else ((file.first_readable_path|urlencode) if file.first_readable_path else '') %}
+                    {% set local_diff = file.meta and file.local_image_count and file.meta.page_count and (file.local_image_count != file.meta.page_count) and (not file.meta.stats_label or '张' not in file.meta.stats_label) %}
+                    <div class="card-item file-item rise{% if file.meta %} has-jm-meta{% if not file.meta.is_jm_source %} is-external-meta{% endif %}{% endif %}"
                          data-type="{{ 'dir' if 'dir' in file.type else 'file' }}"
                          data-name="{{ file.name }}"
+                         data-meta-authors="{{ (file.meta.authors|join(', ')) if file.meta else '' }}"
+                         data-meta-tags="{{ (file.meta.tags|join(', ')) if file.meta else '' }}"
+                         data-meta-id="{{ file.meta.album_id if file.meta else (file.inferred_jm_id or '') }}"
+                         data-meta-title="{{ file.meta.display_title if file.meta else '' }}"
                          type="{{ file.jm_view }}"
                          style="animation-delay:{{ [loop.index0, 12]|min * 0.024 }}s; cursor:pointer;"
                          onclick="handleFileItemClick(event, this)">
                         <div class="card-cover">
                             <input type="checkbox" class="row-select" style="display:none; position:absolute; top:8px; left:8px; z-index:10; width:18px; height:18px; cursor:pointer; accent-color:var(--brand);" data-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}" onclick="event.stopPropagation()">
-                            {% if file.first_img_url and file.first_img_url != '' %}
-                            <img data-thumb-src="{{ file.first_img_url.data_thumb or file.first_img_url.data_original }}" alt="" loading="lazy" decoding="async"{% if file.first_img_url.thumbnail_source == 'system' %} data-system-thumbnail onerror="if(window.JmvRetrySystemThumbnail){window.JmvRetrySystemThumbnail(this)}else{this.hidden=true;this.parentElement.classList.add('thumbnail-failed');this.dataset.thumbnailPending='true'}"{% endif %}>
-                            {% if file.first_img_url.thumbnail_source == 'system' %}<span class="video-thumbnail-fallback" aria-hidden="true">{{ video_icon() }}</span>{% endif %}
+                            {% if cover_src %}
+                            <img data-thumb-src="{{ cover_src }}" alt="" loading="lazy" decoding="async"{% if has_first_img and file.first_img_url.thumbnail_source == 'system' %} data-system-thumbnail onerror="if(window.JmvRetrySystemThumbnail){window.JmvRetrySystemThumbnail(this)}else{this.hidden=true;this.parentElement.classList.add('thumbnail-failed');this.dataset.thumbnailPending='true'}"{% endif %}>
+                            {% if has_first_img and file.first_img_url.thumbnail_source == 'system' %}<span class="video-thumbnail-fallback" aria-hidden="true">{{ video_icon() }}</span>{% endif %}
+                            {% if file.chapter_count and file.chapter_count > 0 %}
+                            <span class="card-chapter-badge">共 {{ file.chapter_count }} 话</span>
+                            {% endif %}
                             {% if file.is_link %}
                             <div class="card-type-badge" id="cardLinkBadge{{ loop.index }}" title="快捷方式" data-browser-icon="link"></div>
-                            {% elif 'dir' in file.type %}
+                            {% elif 'dir' in file.type and not file.meta %}
                             <div class="card-type-badge folder-badge" title="文件夹">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg>
                             </div>
@@ -332,28 +555,13 @@
                             <span class="folder-ico" id="cardFolderIco{{ loop.index }}"
                                   data-browser-icon="{{ 'link' if file.is_link else ('folder' if 'dir' in file.type else 'auto') }}"
                                   data-file-name="{{ file.name }}"></span>
+                            {% if file.chapter_count and file.chapter_count > 0 %}
+                            <span class="card-chapter-badge">共 {{ file.chapter_count }} 话</span>
                             {% endif %}
-                            <div class="more-menu card-more-menu">
-                                <button type="button" class="more-btn card-more-btn" title="更多操作" aria-label="{{ file.name }} 的更多操作" aria-expanded="false"
-                                        onclick="toggleMoreMenu(event, this)"><span class="more-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></span></button>
-                                <div class="more-dropdown">
-                                    {% if file.jm_view and 'dir' in file.type %}
-                                    <a href="javascript:" class="more-item"
-                                       data-more-action="download" data-path="{{ file.quoted_path }}">打包下载</a>
-                                    {% endif %}
-                                    <a href="javascript:" class="more-item"
-                                       data-more-action="rename" data-manage-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}">重命名</a>
-                                    <a href="javascript:" class="more-item"
-                                       data-more-action="move" data-manage-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}">移动到…</a>
-                                    <a href="javascript:" class="more-item"
-                                       data-more-action="reveal" data-path="{{ file.quoted_path }}">{{ '在访达中显示' if data.os_type == 'mac' else ('在资源管理器中显示' if data.os_type == 'windows' else '在文件管理器中显示') }}</a>
-                                    <a href="javascript:" class="more-item more-item-danger"
-                                       data-more-action="delete" data-manage-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}">移入回收站</a>
-                                </div>
-                            </div>
+                            {% endif %}
                         </div>
                         <div class="card-meta">
-                            <div class="name" title="{{ file.name }}">
+                            <div class="name" title="{{ (file.meta.display_title ~ (' (' ~ file.name ~ ')' if file.meta.display_title != file.name else '')) if file.meta else file.name }}">
                                 <!-- 文件名列（排序依赖 .file-name-col innerText） -->
                                 <div class="file-name-col {{ file.type }}" style="display:none">
                                     <a href="{{ file.href }}" class="file-link"
@@ -361,15 +569,16 @@
                                        path="{{ file.quoted_path }}">{{ file.name }}</a>
                                 </div>
                                 <a href="{{ file.href }}" class="card-name-link"
-                                   title="{{ file.name }}"
+                                   title="{{ (file.meta.display_title ~ (' (' ~ file.name ~ ')' if file.meta.display_title != file.name else '')) if file.meta else file.name }}"
                                    onclick="{% if 'dir' in file.type %}event.preventDefault();changeDir(decodeURIComponent('{{ file.quoted_path }}')){% endif %}"
                                    path="{{ file.quoted_path }}"
                                    dirname="{{ file.name }}">
+                                    {% if not file.meta %}
                                     <span class="grid-icon" id="gridIcon{{ loop.index }}"
                                           data-browser-icon="{{ 'link' if file.is_link else ('folder' if 'dir' in file.type else 'auto') }}"
-                                          data-file-name="{{ file.name }}"
-                                          style="display: inline-flex; align-items: center; vertical-align: middle; margin-right: 4px; color: var(--text-secondary); opacity: 0.85;"></span>
-                                    <span style="vertical-align: middle;">{{ file.name }}</span>
+                                          data-file-name="{{ file.name }}"></span>
+                                    {% endif %}
+                                    <span>{{ file.meta.display_title if file.meta else file.name }}</span>
                                 </a>
                             </div>
                             {% if file.is_link %}
@@ -379,20 +588,81 @@
                             <a class="link-target grid-link-target" href="{{ file.href }}" title="{{ file.target_path }}"><b>目标</b>{{ file.target_path }}</a>
                             {% endif %}
                             {% endif %}
-                            <div class="info">
-                                <span class="size-col" style="display:none">{{ file.size }}</span>
-                                <span class="date-col" style="display:none">{{ file.ctime }}</span>
-                                <span>{{ file.size }}</span>
-                                <span>{{ file.ctime }}</span>
+                            {% if file.meta %}
+                            <div class="card-meta-summary">
+                                <span class="card-jm-id-wrap"><span class="jm-stamp{% if not file.meta.is_jm_source %} is-external{% endif %}" title="元数据来源：{{ file.meta.filename }}">{{ file.meta.stamp_label }}</span>{% if file.meta.album_id %} <span class="card-jm-id" title="JM{{ file.meta.album_id }}">{{ file.meta.album_id }}</span>{% endif %}</span>
+                                {% if file.meta.format_badge %}
+                                <span class="meta-fmt-tag" title="元数据文件：{{ file.meta.filename }}">{{ file.meta.format_badge }}</span>
+                                {% endif %}
+                                {% if file.meta.authors %}
+                                <button type="button" class="meta-chip meta-chip-author" data-meta-filter="{{ file.meta.authors[0] }}" data-meta-kind="author" title="按作者筛选: {{ file.meta.authors[0] }}">{{ file.meta.authors[0] }}</button>
+                                {% endif %}
+                                {% for tag in file.meta.tags[:2] %}
+                                <button type="button" class="meta-chip meta-chip-tag" data-meta-filter="{{ tag }}" data-meta-kind="tag" title="按标签筛选: {{ tag }}">{{ tag }}</button>
+                                {% endfor %}
+                                {% if file.meta.tags|length > 2 %}
+                                <span class="meta-chip meta-chip-more" title="{{ file.meta.tags[2:]|join(', ') }}">+{{ file.meta.tags|length - 2 }}</span>
+                                {% endif %}
+                            </div>
+                            {% elif file.jm_view and 'dir' in file.type and file.inferred_jm_id %}
+                            <div class="card-pending-row">
+                                <button type="button" class="pending-meta-pill"
+                                        data-pending-backfill data-path="{{ file.quoted_path }}" data-name="{{ file.name }}" data-jm-id="{{ file.inferred_jm_id }}"
+                                        title="识别到编号 JM{{ file.inferred_jm_id }}，点击补全漫画信息">补全信息</button>
+                                {% if file.ctime %}
+                                <span class="card-date-inline" title="{{ file.ctime }}">{{ file.ctime[:10] }}</span>
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <div class="card-plain-meta" title="{{ file.ctime }}">{{ file.ctime[:16] if file.ctime else '' }}</div>
+                            {% endif %}
+                            <div class="card-utility-row">
+                                <div class="card-utility-stats info">
+                                    <span class="size-col" style="display:none" data-raw-size="{{ file.size }}">{{ file.size }}</span>
+                                    <span class="date-col" style="display:none" data-raw-date="{{ file.ctime }}">{{ file.ctime }}</span>
+                                    {% if local_diff %}
+                                    <span class="card-jm-stats" title="本目录 {{ file.local_image_count }} 张 · 全书 {{ file.meta.page_count }} 页">{{ file.local_image_count }}张 / {{ file.meta.page_count }}P</span>
+                                    {% elif file.meta and file.meta.stats_label %}
+                                    <span class="card-jm-stats">{{ file.meta.stats_label }}</span>
+                                    {% elif file.chapter_count and file.chapter_count > 0 %}
+                                    <span class="card-jm-stats">共 {{ file.chapter_count }} 话</span>
+                                    {% elif file.size == '<DIR>' and file.local_image_count and file.local_image_count > 0 %}
+                                    <span class="card-plain-stats">{{ file.local_image_count }} 张</span>
+                                    {% else %}
+                                    <span class="card-plain-stats">{{ '文件夹' if file.size == '<DIR>' else file.size }}</span>
+                                    {% endif %}
+                                    {% if file.meta and file.ctime %}
+                                    <span class="card-date-short" title="{{ file.ctime }}">{{ file.ctime[5:10] }}</span>
+                                    {% endif %}
+                                </div>
+                                <div class="card-utility-actions">
+                                    {% if can_read %}
+                                    <a href="javascript:" class="action-btn card-read-btn"
+                                       onclick="event.stopPropagation();openJmView('{{ read_quoted_path }}', '{{ file.type }}')">看本</a>
+                                    {% endif %}
+                                    <div class="more-menu card-more-menu">
+                                        <button type="button" class="more-btn card-more-btn" title="更多操作" aria-label="{{ file.name }} 的更多操作" aria-expanded="false"
+                                                onclick="toggleMoreMenu(event, this)"><span class="more-ico"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg></span></button>
+                                        <div class="more-dropdown jmv-popover">
+                                            {% if file.jm_view and 'dir' in file.type %}
+                                            <a href="javascript:" class="more-item"
+                                               data-more-action="download" data-path="{{ file.quoted_path }}">打包下载</a>
+                                            <a href="javascript:" class="more-item"
+                                               data-more-action="backfill-meta" data-path="{{ file.quoted_path }}" data-name="{{ file.name }}" data-jm-id="{{ (file.meta.photo_id or file.meta.album_id) if file.meta else (file.inferred_jm_id or '') }}">{{ '更新漫画信息' if file.meta else '补全漫画信息' }}</a>
+                                            {% endif %}
+                                            <a href="javascript:" class="more-item"
+                                               data-more-action="rename" data-manage-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}">重命名</a>
+                                            <a href="javascript:" class="more-item"
+                                               data-more-action="move" data-manage-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}">移动到…</a>
+                                            <a href="javascript:" class="more-item"
+                                               data-more-action="reveal" data-path="{{ file.quoted_path }}">{{ '在访达中显示' if data.os_type == 'mac' else ('在资源管理器中显示' if data.os_type == 'windows' else '在文件管理器中显示') }}</a>
+                                            <a href="javascript:" class="more-item more-item-danger"
+                                               data-more-action="delete" data-manage-path="{{ file.manage_quoted_path }}" data-name="{{ file.name }}">移入回收站</a>
+                                        </div>
+                                    </div>
+                                </div>
                             </div>
                         </div>
-                        {% set readable = file.jm_view and ('dir' in file.type or file.name.lower().endswith(('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.tiff'))) %}
-                        {% if readable %}
-                        <div class="card-jmview-btn">
-                            <a href="javascript:" class="action-btn"
-                               onclick="event.stopPropagation();openJmView('{{ file.quoted_path }}', '{{ file.type }}')">看本</a>
-                        </div>
-                        {% endif %}
                     </div>
                     {% endfor %}
                     <!-- 过滤无匹配空态（网格视图） -->
@@ -410,6 +680,7 @@
                         </button>
                         <div class="column-location" id="columnLocation"></div>
                     </div>
+                    <div class="column-meta-strip" id="columnMetaStrip" hidden aria-label="当前目录漫画摘要"></div>
                     <div class="column-track" id="columnTrack"></div>
                     <div class="sr-only" id="columnLive" aria-live="polite"></div>
                 </section>
@@ -503,6 +774,8 @@
 
 <script id="browserConfig" type="application/json">{{ {
     'defaultPath': data.defaultPath,
+    'defaultSortField': data.default_sort_field|default('date'),
+    'defaultSortDir': data.default_sort_dir|default('desc'),
     'revealLabel': '在访达中显示' if data.os_type == 'mac' else ('在资源管理器中显示' if data.os_type == 'windows' else '在文件管理器中显示')
 } | tojson }}</script>
 {% with export_current_directory=true %}{% include 'favorites_export.html' %}{% endwith %}

@@ -82,7 +82,7 @@ ensureIcon('segList', 'list');
 ensureIcon('segGrid', 'grid');
 ensureIcon('segColumn', 'columns');
 ensureIcon('mkdirIco', 'folderPlus');
-ensureIcon('selectIco', 'check');
+ensureIcon('selectIco', 'listChecks');
 ensureIcon('filterIco', 'search');
 ensureIcon('recentIco', 'history');
 
@@ -190,6 +190,7 @@ function applyView(mode) {
         x.classList.toggle('on', selected);
         x.setAttribute('aria-pressed', selected ? 'true' : 'false');
     });
+    if (typeof syncMobileViewControls === 'function') syncMobileViewControls(mode);
     activateViewThumbnails(mode);
     return ready;
 }
@@ -197,6 +198,8 @@ var columnOperationsToggle = document.getElementById('columnOperationsToggle');
 function renderColumnOperations(value) {
     var visible = value !== false;
     columnOperationsToggle.setAttribute('aria-checked', visible ? 'true' : 'false');
+    var mobileColOpsBtn = document.getElementById('mobileColumnOpsBtn');
+    if (mobileColOpsBtn) mobileColOpsBtn.setAttribute('aria-checked', visible ? 'true' : 'false');
     if (window.JmvColumnView) window.JmvColumnView.setOperationsVisible(visible);
 }
 columnOperationsToggle.addEventListener('click', function() {
@@ -788,6 +791,7 @@ function toggleMoreMenu(e, btn) {
     var isOpen = menu.classList.contains('open');
     closeAllMoreMenus();
     if (!isOpen) {
+        if (typeof window.closeOtherBrowserMenus === 'function') window.closeOtherBrowserMenus('more');
         var rect = btn.getBoundingClientRect();
         var dropdown = menu.querySelector('.more-dropdown');
         var estimatedHeight = dropdown ? Math.max(dropdown.scrollHeight, 180) : 200;
@@ -804,6 +808,18 @@ function toggleMoreMenu(e, btn) {
 window.toggleMoreMenu = toggleMoreMenu;
 // 委派处理“更多操作”下拉项（通过 data-* 传参，彻底避免文件名含引号导致的语法断裂或 XSS，并保留可见 .more-btn 作为回焦锚点）
 document.addEventListener('click', function(e) {
+    var pendingBtn = e.target.closest('[data-pending-backfill]');
+    if (pendingBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        backfillItemMetadata(
+            pendingBtn.dataset.path || '',
+            pendingBtn.dataset.name || '',
+            pendingBtn.dataset.jmId || '',
+            pendingBtn
+        );
+        return;
+    }
     var moreItem = e.target.closest('.more-item');
     if (moreItem) {
         var action = moreItem.dataset.moreAction;
@@ -817,6 +833,7 @@ document.addEventListener('click', function(e) {
             var managePath = moreItem.dataset.managePath || '';
             var name = moreItem.dataset.name || '';
             if (action === 'download') downloadZip(path);
+            else if (action === 'backfill-meta') backfillItemMetadata(path, name, moreItem.dataset.jmId || '', openerBtn);
             else if (action === 'rename') renameItem(managePath, name, openerBtn);
             else if (action === 'move') moveItem(managePath, name, { opener: openerBtn });
             else if (action === 'reveal') openDir(path);
@@ -839,6 +856,304 @@ document.addEventListener('click', function(e) {
 document.addEventListener('keydown', function(e) {
     if (e.key === 'Escape') closeAllMoreMenus();
 });
+
+// 单目录在线补写/更新漫画信息
+function backfillItemMetadata(quotedPath, name, defaultJmId, openerBtn) {
+    if (!window.JmvModal) return;
+    var decodedPath = '';
+    try { decodedPath = decodeURIComponent(quotedPath || ''); } catch (e) { decodedPath = quotedPath || ''; }
+    JmvModal.prompt({
+        title: '补全 / 更新漫画信息',
+        description: '为「' + name + '」在线获取漫画信息并保存为 meta_jm.yml',
+        icon: 'search',
+        defaultValue: defaultJmId || '',
+        placeholder: '输入 JM 本子/章节纯数字 ID（例如 422866）',
+        confirmText: '获取并保存',
+        busyText: '正在获取漫画信息…',
+        opener: openerBtn,
+        validate: function(val) {
+            var cleaned = String(val || '').trim().replace(/^jm/i, '');
+            if (!cleaned) return '请输入 JM ID';
+            if (!/^\d+$/.test(cleaned)) return 'JM ID 应为纯数字（可带 JM 前缀）';
+            return '';
+        },
+        onConfirm: function(val) {
+            var cleaned = String(val || '').trim().replace(/^jm/i, '');
+            return fetch('/api/metadata/backfill', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: decodedPath, jm_id: cleaned, overwrite: true })
+            })
+            .then(function(r) {
+                return r.json().catch(function() { return {}; }).then(function(d) {
+                    return { ok: r.ok, data: d };
+                });
+            })
+            .then(function(res) {
+                if (!res.ok || res.data.status !== 'ok') {
+                    throw new Error((res.data && res.data.error) || '补全漫画信息失败');
+                }
+                if (typeof toast === 'function') toast('已保存漫画信息：JM' + res.data.jm_id, 'success');
+                setTimeout(function() { window.location.reload(); }, 450);
+            });
+        }
+    });
+}
+window.backfillItemMetadata = backfillItemMetadata;
+
+// 批量扫描并补全当前目录及子目录的漫画信息
+function openBatchBackfillModal(openerBtn) {
+    var targetPath = getCurPath();
+    if (!targetPath) return;
+    var existing = document.getElementById('batchBackfillDialog');
+    if (existing) existing.remove();
+
+    var opener = (openerBtn && openerBtn.isConnected) ? openerBtn : document.activeElement;
+    var dialog = document.createElement('dialog');
+    dialog.id = 'batchBackfillDialog';
+    dialog.className = 'jmv-dialog-overlay batch-backfill-dialog';
+
+    var card = document.createElement('div');
+    card.className = 'jmv-dialog-card';
+
+    var head = document.createElement('div');
+    head.className = 'jmv-dialog-head';
+    var titles = document.createElement('div');
+    titles.style.minWidth = '0';
+    var titleEl = document.createElement('h3');
+    titleEl.className = 'jmv-dialog-title';
+    titleEl.textContent = '批量补全漫画信息';
+    var descEl = document.createElement('p');
+    descEl.className = 'jmv-dialog-desc';
+    descEl.textContent = '自动扫描当前目录及子目录中带 JM 编号但缺少信息的漫画文件夹';
+    titles.appendChild(titleEl);
+    titles.appendChild(descEl);
+    head.appendChild(titles);
+    card.appendChild(head);
+
+    var statusEl = document.createElement('div');
+    statusEl.className = 'batch-backfill-status';
+    statusEl.setAttribute('role', 'status');
+    statusEl.setAttribute('aria-live', 'polite');
+    statusEl.textContent = '正在扫描目录…';
+    card.appendChild(statusEl);
+
+    var previewList = document.createElement('ul');
+    previewList.className = 'batch-backfill-list';
+    previewList.hidden = true;
+    card.appendChild(previewList);
+
+    var noIdBox = document.createElement('div');
+    noIdBox.className = 'batch-backfill-noid';
+    noIdBox.hidden = true;
+    card.appendChild(noIdBox);
+
+    var errorEl = document.createElement('div');
+    errorEl.className = 'jmv-dialog-error';
+    errorEl.hidden = true;
+    card.appendChild(errorEl);
+
+    var actions = document.createElement('div');
+    actions.className = 'jmv-dialog-actions';
+    var cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'btn btn-outline';
+    cancelBtn.textContent = '关闭';
+    var startBtn = document.createElement('button');
+    startBtn.type = 'button';
+    startBtn.className = 'btn btn-primary';
+    startBtn.textContent = '开始补全';
+    startBtn.disabled = true;
+    actions.appendChild(cancelBtn);
+    actions.appendChild(startBtn);
+    card.appendChild(actions);
+
+    dialog.appendChild(card);
+    document.body.appendChild(dialog);
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    requestAnimationFrame(function() {
+        requestAnimationFrame(function() { dialog.classList.add('open'); });
+    });
+
+    var closed = false;
+    var busy = false;
+    function closeDialog() {
+        if (closed || busy) return;
+        closed = true;
+        dialog.classList.remove('open');
+        setTimeout(function() {
+            if (dialog.open && typeof dialog.close === 'function') dialog.close();
+            dialog.remove();
+            if (opener && opener.isConnected && opener.focus) opener.focus({ preventScroll: true });
+        }, 120);
+    }
+
+    cancelBtn.addEventListener('click', closeDialog);
+    dialog.addEventListener('cancel', function(e) {
+        e.preventDefault();
+        closeDialog();
+    });
+    dialog.addEventListener('click', function(e) {
+        if (e.target === dialog) closeDialog();
+    });
+
+    function baseName(p) {
+        var s = String(p || '').replace(/[\\/]+$/, '');
+        var idx = Math.max(s.lastIndexOf('/'), s.lastIndexOf('\\'));
+        return idx >= 0 ? s.slice(idx + 1) : s;
+    }
+
+    function renderNoIdDirs(data) {
+        var list = (Array.isArray(data && data.no_id_dirs) && data.no_id_dirs.length)
+            ? data.no_id_dirs
+            : (Array.isArray(data && data.skipped_no_id) ? data.skipped_no_id : []);
+        if (!list.length) {
+            noIdBox.innerHTML = '';
+            noIdBox.hidden = true;
+            return;
+        }
+        var names = list.map(function (entry) {
+            var raw = typeof entry === 'string' ? entry : (entry && entry.path) || '';
+            return raw.indexOf('/') === -1 && raw.indexOf('\\') === -1 ? raw : baseName(raw);
+        }).filter(Boolean);
+        if (!names.length) {
+            noIdBox.hidden = true;
+            return;
+        }
+        noIdBox.innerHTML = '';
+        var label = document.createElement('strong');
+        label.textContent = '未识别到编号的目录：';
+        noIdBox.appendChild(label);
+        var shown = names.slice(0, 12).join('、');
+        if (names.length > 12) shown += ' 等共 ' + names.length + ' 个';
+        noIdBox.appendChild(document.createTextNode(shown));
+        noIdBox.hidden = false;
+    }
+
+    fetch('/api/metadata/backfill', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: targetPath, recursive: true, dry_run: true })
+    })
+    .then(function(r) {
+        return r.json().catch(function() { return {}; }).then(function(d) {
+            return { ok: r.ok, data: d };
+        });
+    })
+    .then(function(res) {
+        if (closed) return;
+        if (!res.ok || res.data.status !== 'ok') {
+            throw new Error((res.data && res.data.error) || '扫描目录失败');
+        }
+        var total = Number(res.data.total_dirs) || 0;
+        var planned = Array.isArray(res.data.planned) ? res.data.planned : [];
+        var exists = Array.isArray(res.data.skipped_exists) ? res.data.skipped_exists : [];
+        var noId = (Array.isArray(res.data.no_id_dirs) && res.data.no_id_dirs.length)
+            ? res.data.no_id_dirs
+            : (Array.isArray(res.data.skipped_no_id) ? res.data.skipped_no_id : []);
+        var parts = [
+            '扫描 ' + total + ' 个目录',
+            '发现 ' + planned.length + ' 个可补全',
+            exists.length + ' 个已有信息'
+        ];
+        if (noId.length > 0) parts.push(noId.length + ' 个未识别到编号');
+        statusEl.innerHTML = '';
+        parts.forEach(function(part, idx) {
+            if (idx > 0) statusEl.appendChild(document.createTextNode('，'));
+            var span = document.createElement('span');
+            span.className = 'batch-backfill-stat';
+            span.textContent = part;
+            statusEl.appendChild(span);
+        });
+        renderNoIdDirs(res.data);
+
+        if (planned.length > 0) {
+            previewList.innerHTML = '';
+            planned.slice(0, 8).forEach(function(item) {
+                var li = document.createElement('li');
+                var nameSpan = document.createElement('span');
+                nameSpan.className = 'batch-backfill-item-name';
+                nameSpan.textContent = baseName(item.path);
+                var idSpan = document.createElement('span');
+                idSpan.className = 'batch-backfill-item-id';
+                idSpan.textContent = 'JM' + item.jm_id;
+                li.appendChild(nameSpan);
+                li.appendChild(idSpan);
+                previewList.appendChild(li);
+            });
+            if (planned.length > 8) {
+                var moreLi = document.createElement('li');
+                moreLi.className = 'batch-backfill-more';
+                moreLi.textContent = '…以及其余 ' + (planned.length - 8) + ' 个目录';
+                previewList.appendChild(moreLi);
+            }
+            previewList.hidden = false;
+            startBtn.disabled = false;
+            startBtn.focus({ preventScroll: true });
+        } else {
+            cancelBtn.focus({ preventScroll: true });
+        }
+    })
+    .catch(function(err) {
+        if (closed) return;
+        statusEl.textContent = '无法完成目录扫描';
+        errorEl.textContent = (err && err.message) || '扫描目录失败';
+        errorEl.hidden = false;
+        cancelBtn.focus({ preventScroll: true });
+    });
+
+    startBtn.addEventListener('click', function() {
+        if (busy || startBtn.disabled) return;
+        busy = true;
+        startBtn.disabled = true;
+        cancelBtn.disabled = true;
+        startBtn.textContent = '正在补全…';
+        errorEl.hidden = true;
+        statusEl.textContent = '正在在线获取并保存漫画信息，请稍候…';
+
+        fetch('/api/metadata/backfill', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ path: targetPath, recursive: true, dry_run: false })
+        })
+        .then(function(r) {
+            return r.json().catch(function() { return {}; }).then(function(d) {
+                return { ok: r.ok, data: d };
+            });
+        })
+        .then(function(res) {
+            busy = false;
+            cancelBtn.disabled = false;
+            if (!res.ok || res.data.status !== 'ok') {
+                throw new Error((res.data && res.data.error) || '批量补全失败');
+            }
+            var okCount = (res.data.succeeded || []).length;
+            var failCount = (res.data.failed || []).length;
+            var existsCount = (res.data.skipped_exists || []).length;
+            var summary = '补全完成：成功 ' + okCount + ' 个';
+            if (existsCount > 0) summary += '，已有 ' + existsCount + ' 个';
+            if (failCount > 0) summary += '，失败 ' + failCount + ' 个';
+            statusEl.textContent = summary;
+            renderNoIdDirs(res.data);
+            startBtn.hidden = true;
+            if (typeof toast === 'function') {
+                toast(summary, failCount > 0 && okCount === 0 ? 'error' : 'success');
+            }
+            if (okCount > 0) {
+                setTimeout(function() { window.location.reload(); }, 600);
+            }
+        })
+        .catch(function(err) {
+            busy = false;
+            cancelBtn.disabled = false;
+            startBtn.disabled = false;
+            startBtn.textContent = '重试补全';
+            errorEl.textContent = (err && err.message) || '批量补全失败';
+            errorEl.hidden = false;
+        });
+    });
+}
+window.openBatchBackfillModal = openBatchBackfillModal;
 
 // 新建文件夹：统一使用站内输入弹窗
 function createFolder() {
@@ -880,6 +1195,215 @@ function toggleFileItemSelection(item) {
     checkbox.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
+/* ========== 站内元数据原始文件预览弹窗 ========== */
+var KNOWN_METADATA_FILES = {
+    'meta_jm.yml': 'YAML',
+    'meta_jm.json': 'JSON',
+    'comicinfo.xml': 'XML',
+    'metadata.opf': 'OPF'
+};
+
+function isMetadataFilename(name) {
+    var clean = String(name || '').trim().toLowerCase();
+    return Object.prototype.hasOwnProperty.call(KNOWN_METADATA_FILES, clean);
+}
+window.isMetadataFilename = isMetadataFilename;
+
+function openMetadataPreview(filePath, filename, openerBtn) {
+    if (!filePath) return;
+    var existing = document.getElementById('metaRawPreviewDialog');
+    if (existing) existing.remove();
+
+    var opener = (openerBtn && openerBtn.isConnected) ? openerBtn : document.activeElement;
+    var displayName = filename || String(filePath).split(/[\\/]/).pop() || '元数据文件';
+    var fmtLabel = KNOWN_METADATA_FILES[displayName.toLowerCase()] || 'TEXT';
+
+    var dialog = document.createElement('dialog');
+    dialog.id = 'metaRawPreviewDialog';
+    dialog.className = 'jmv-dialog-overlay meta-raw-dialog';
+
+    var card = document.createElement('div');
+    card.className = 'jmv-dialog-card meta-raw-card';
+
+    var head = document.createElement('div');
+    head.className = 'jmv-dialog-head meta-raw-head';
+    var titleWrap = document.createElement('div');
+    titleWrap.className = 'meta-raw-title-wrap';
+    var titleEl = document.createElement('h3');
+    titleEl.className = 'jmv-dialog-title';
+    titleEl.textContent = displayName;
+    var fmtBadge = document.createElement('span');
+    fmtBadge.className = 'meta-fmt-tag';
+    fmtBadge.textContent = fmtLabel;
+    titleWrap.appendChild(titleEl);
+    titleWrap.appendChild(fmtBadge);
+
+    var closeIconBtn = document.createElement('button');
+    closeIconBtn.type = 'button';
+    closeIconBtn.className = 'btn btn-ghost btn-icon meta-raw-close';
+    closeIconBtn.setAttribute('aria-label', '关闭元数据预览');
+    closeIconBtn.innerHTML = '&times;';
+    head.appendChild(titleWrap);
+    head.appendChild(closeIconBtn);
+    card.appendChild(head);
+
+    var body = document.createElement('div');
+    body.className = 'meta-raw-body';
+    var statusEl = document.createElement('div');
+    statusEl.className = 'meta-raw-status';
+    statusEl.textContent = '正在加载元数据内容…';
+    var preEl = document.createElement('pre');
+    preEl.className = 'meta-raw-pre';
+    preEl.hidden = true;
+    var codeEl = document.createElement('code');
+    preEl.appendChild(codeEl);
+    body.appendChild(statusEl);
+    body.appendChild(preEl);
+    card.appendChild(body);
+
+    var actions = document.createElement('div');
+    actions.className = 'jmv-dialog-actions meta-raw-actions';
+    var copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'btn btn-outline';
+    copyBtn.textContent = '复制内容';
+    copyBtn.disabled = true;
+    var downloadLink = document.createElement('a');
+    downloadLink.className = 'btn btn-outline';
+    downloadLink.textContent = '下载原文件';
+    downloadLink.href = '/view_file?path=' + encodeURIComponent(filePath);
+    downloadLink.setAttribute('download', displayName);
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'btn btn-primary';
+    closeBtn.textContent = '关闭';
+    actions.appendChild(copyBtn);
+    actions.appendChild(downloadLink);
+    actions.appendChild(closeBtn);
+    card.appendChild(actions);
+
+    dialog.appendChild(card);
+    document.body.appendChild(dialog);
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    requestAnimationFrame(function () {
+        requestAnimationFrame(function () { dialog.classList.add('open'); });
+    });
+
+    var closed = false;
+    var rawText = '';
+    function closeDialog() {
+        if (closed) return;
+        closed = true;
+        dialog.classList.remove('open');
+        setTimeout(function () {
+            if (dialog.open && typeof dialog.close === 'function') dialog.close();
+            dialog.remove();
+            if (opener && opener.isConnected && opener.focus) opener.focus({ preventScroll: true });
+        }, 120);
+    }
+
+    closeIconBtn.addEventListener('click', closeDialog);
+    closeBtn.addEventListener('click', closeDialog);
+    dialog.addEventListener('cancel', function (e) {
+        e.preventDefault();
+        closeDialog();
+    });
+    dialog.addEventListener('click', function (e) {
+        if (e.target === dialog) closeDialog();
+    });
+
+    copyBtn.addEventListener('click', function () {
+        if (!rawText) return;
+        var done = function (ok) {
+            if (typeof toast === 'function') {
+                toast(ok ? '已复制元数据内容' : '复制失败，请手动选中复制', ok ? 'success' : 'error');
+            }
+        };
+        if (typeof window.jmvCopyText === 'function') {
+            Promise.resolve(window.jmvCopyText(rawText)).then(done).catch(function () { done(false); });
+        } else if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(rawText).then(function () { done(true); }).catch(function () { done(false); });
+        } else {
+            done(false);
+        }
+    });
+
+    fetch('/api/metadata/raw?path=' + encodeURIComponent(filePath), {
+        headers: { 'Accept': 'application/json' }
+    })
+    .then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (d) {
+            return { ok: r.ok, status: r.status, data: d };
+        });
+    })
+    .then(function (res) {
+        if (closed) return;
+        if (!res.ok || typeof res.data.content !== 'string') {
+            throw new Error((res.data && res.data.error) || ('读取元数据失败（' + res.status + '）'));
+        }
+        if (res.data.filename) {
+            titleEl.textContent = res.data.filename;
+            downloadLink.setAttribute('download', res.data.filename);
+        }
+        if (res.data.format) {
+            fmtBadge.textContent = String(res.data.format).toUpperCase();
+        }
+        if (res.data.download_url) {
+            downloadLink.href = res.data.download_url;
+        }
+        var content = res.data.content;
+        if ((res.data.format === 'json' || displayName.toLowerCase().endsWith('.json')) && content.trim()) {
+            try { content = JSON.stringify(JSON.parse(content), null, 2); } catch (e) {}
+        }
+        rawText = content;
+        codeEl.textContent = content;
+        statusEl.hidden = true;
+        preEl.hidden = false;
+        copyBtn.disabled = false;
+        closeBtn.focus({ preventScroll: true });
+    })
+    .catch(function (err) {
+        if (closed) return;
+        statusEl.className = 'jmv-dialog-error';
+        statusEl.textContent = (err && err.message) || '读取元数据文件失败';
+        closeBtn.focus({ preventScroll: true });
+    });
+}
+window.openMetadataPreview = openMetadataPreview;
+
+function extractFileItemPath(item, linkEl) {
+    var attrPath = linkEl && linkEl.getAttribute('path');
+    if (attrPath) {
+        try { return decodeURIComponent(attrPath); } catch (e) { return attrPath; }
+    }
+    var cb = item && item.querySelector('.row-select');
+    if (cb && cb.dataset.path) {
+        try { return decodeURIComponent(cb.dataset.path); } catch (e) { return cb.dataset.path; }
+    }
+    if (linkEl && linkEl.href) {
+        try {
+            var u = new URL(linkEl.href, window.location.origin);
+            var qp = u.searchParams.get('path');
+            if (qp) return qp;
+        } catch (e) {}
+    }
+    var name = (item && item.dataset.name) || (linkEl && linkEl.getAttribute('dirname')) || '';
+    var base = typeof getCurPath === 'function' ? getCurPath() : '';
+    return base && name ? (base.replace(/[\\/]+$/, '') + '/' + name) : name;
+}
+
+document.addEventListener('click', function (e) {
+    if (selectMode) return;
+    var link = e.target.closest('.file-item[data-type="file"] a.file-link, .card-item[data-type="file"] a.card-name-link');
+    if (!link) return;
+    var item = link.closest('.file-item');
+    var name = (item && item.dataset.name) || link.getAttribute('dirname') || link.textContent.trim();
+    if (!isMetadataFilename(name)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openMetadataPreview(extractFileItemPath(item, link), name, link);
+});
+
 function handleFileItemClick(event, item) {
     if (isFileItemAction(event.target)) return;
     if (selectMode) {
@@ -887,10 +1411,20 @@ function handleFileItemClick(event, item) {
         toggleFileItemSelection(item);
         return;
     }
+    if (item.dataset.type === 'file' && isMetadataFilename(item.dataset.name)) {
+        event.preventDefault();
+        var metaLink = item.querySelector('.card-name-link, .file-link');
+        openMetadataPreview(extractFileItemPath(item, metaLink), item.dataset.name, item);
+        return;
+    }
     if (item.classList.contains('card-item')) {
         var cardLink = item.querySelector('.card-name-link');
         if (cardLink) cardLink.click();
+        return;
     }
+    if (window.getSelection && String(window.getSelection()).trim()) return;
+    var rowLink = item.querySelector('.file-link');
+    if (rowLink) rowLink.click();
 }
 window.handleFileItemClick = handleFileItemClick;
 
@@ -1071,13 +1605,65 @@ function batchDownload() {
 }
 window.batchDownload = batchDownload;
 
-/* ========== 首页搜索/过滤 ========== */
-// 纯前端过滤当前已渲染的 .file-item（列表 + 网格视图），优先读取 data-name 避免重复 innerText 重排；
+/* ========== 首页搜索/过滤（名称 + 作者 + 标签 + 编号） ========== */
+// 纯前端过滤当前已渲染的 .file-item（列表 + 网格视图），支持空格分词与 作者:/标签:/编号: 及 author:/tag:/id: 前缀；
 // 筛选隐藏条目时自动取消其选中态，确保批量操作永远只作用于当前可见条目。
 (function () {
     var input = document.getElementById('fileFilter');
     var clearBtn = document.getElementById('filterClear');
+    var metaBar = document.getElementById('metaFilterBar');
+    var metaToggle = document.getElementById('metaFilterToggle');
+    var metaToggleBadge = document.getElementById('metaFilterToggleBadge');
     if (!input) return;
+
+    var desktopFilterPlaceholder = input.getAttribute('placeholder') || '搜索名称，支持 作者: / 标签: / 编号:';
+    if (window.matchMedia) {
+        var mobilePlaceholderQuery = window.matchMedia('(max-width: 860px)');
+        var syncFilterPlaceholder = function () {
+            input.setAttribute('placeholder', mobilePlaceholderQuery.matches ? '搜索漫画…' : desktopFilterPlaceholder);
+        };
+        syncFilterPlaceholder();
+        if (typeof mobilePlaceholderQuery.addEventListener === 'function') {
+            mobilePlaceholderQuery.addEventListener('change', syncFilterPlaceholder);
+        }
+    }
+
+    var metaFilterHasItems = false;
+    var metaFilterExpanded = false;
+
+    function setMetaFilterExpanded(expanded) {
+        metaFilterExpanded = Boolean(expanded && metaFilterHasItems);
+        if (metaBar) {
+            metaBar.hidden = !metaFilterExpanded;
+            metaBar.classList.toggle('is-expanded', metaFilterExpanded);
+            metaBar.classList.toggle('is-mobile-expanded', metaFilterExpanded);
+        }
+        if (metaToggle) {
+            metaToggle.setAttribute('aria-expanded', metaFilterExpanded ? 'true' : 'false');
+        }
+    }
+
+    if (metaToggle) {
+        metaToggle.addEventListener('click', function () {
+            setMetaFilterExpanded(!metaFilterExpanded);
+        });
+    }
+
+    function splitFilterTokens(raw) {
+        if (typeof window.tokenizeFileQuery === 'function') return window.tokenizeFileQuery(raw);
+        return raw ? String(raw).trim().split(/\s+/).filter(Boolean) : [];
+    }
+
+    function updateFilterToggleBadge(kw) {
+        if (!metaToggle) return;
+        var tokens = splitFilterTokens(kw);
+        var count = tokens.length;
+        metaToggle.classList.toggle('has-active-filter', count > 0);
+        if (metaToggleBadge) {
+            metaToggleBadge.textContent = count > 0 ? String(count) : '';
+            metaToggleBadge.hidden = count === 0;
+        }
+    }
 
     function updateEmptyStates(kw, visibleList, visibleGrid) {
         ['List', 'Grid'].forEach(function(view) {
@@ -1090,9 +1676,136 @@ window.batchDownload = batchDownload;
         });
     }
 
+    function normalizeFilterToken(token) {
+        if (typeof window.parseFileQueryToken === 'function') {
+            return window.parseFileQueryToken(token).canonical;
+        }
+        var clean = String(token || '').trim().toLowerCase().replace(/：/g, ':');
+        var m = /^(author|tag|id|作者|标签|编号):(.*)$/.exec(clean);
+        if (!m) return 'text:' + clean;
+        var kind = m[1];
+        if (kind === 'author' || kind === '作者') return 'author:' + m[2];
+        if (kind === 'tag' || kind === '标签') return 'tag:' + m[2];
+        if (kind === 'id' || kind === '编号') return 'id:' + m[2].replace(/^jm/, '');
+        return 'text:' + clean;
+    }
+
+    function serializeFilterToken(kind, val) {
+        if (typeof window.formatFilterToken === 'function') {
+            return window.formatFilterToken(kind, val);
+        }
+        return (kind === 'author' ? '作者:' : '标签:') + String(val || '').trim();
+    }
+
+    function syncActiveMetaChips(kw) {
+        var normTokens = splitFilterTokens(kw).map(normalizeFilterToken);
+        document.querySelectorAll('button.meta-chip[data-meta-filter]').forEach(function (btn) {
+            var kind = btn.dataset.metaKind || 'tag';
+            var val = String(btn.dataset.metaFilter || '').trim().toLowerCase();
+            var canonical = (kind === 'author' ? 'author:' : 'tag:') + val;
+            var active = kw !== '' && (
+                kw === val ||
+                normTokens.indexOf(canonical) !== -1
+            );
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+    }
+
+    function renderMetaFilterBar(filesOverride) {
+        if (!metaBar) return;
+        var authorCounts = Object.create(null);
+        var tagCounts = Object.create(null);
+        if (Array.isArray(filesOverride)) {
+            filesOverride.forEach(function (file) {
+                var meta = file && file.meta;
+                if (!meta) return;
+                (meta.authors || []).forEach(function (s) {
+                    var v = String(s || '').trim();
+                    if (v) authorCounts[v] = (authorCounts[v] || 0) + 1;
+                });
+                (meta.tags || []).forEach(function (s) {
+                    var v = String(s || '').trim();
+                    if (v) tagCounts[v] = (tagCounts[v] || 0) + 1;
+                });
+            });
+        } else {
+            document.querySelectorAll('.list-view .file-item').forEach(function (item) {
+                String(item.dataset.metaAuthors || '').split(',').forEach(function (s) {
+                    var v = s.trim();
+                    if (v) authorCounts[v] = (authorCounts[v] || 0) + 1;
+                });
+                String(item.dataset.metaTags || '').split(',').forEach(function (s) {
+                    var v = s.trim();
+                    if (v) tagCounts[v] = (tagCounts[v] || 0) + 1;
+                });
+            });
+        }
+
+        var topAuthors = Object.keys(authorCounts).sort(function (a, b) {
+            return authorCounts[b] - authorCounts[a] || a.localeCompare(b);
+        }).slice(0, 6);
+        var topTags = Object.keys(tagCounts).sort(function (a, b) {
+            return tagCounts[b] - tagCounts[a] || a.localeCompare(b);
+        }).slice(0, 10);
+
+        if (!topAuthors.length && !topTags.length) {
+            metaFilterHasItems = false;
+            metaBar.innerHTML = '';
+            setMetaFilterExpanded(false);
+            if (metaToggle) metaToggle.hidden = true;
+            return;
+        }
+
+        metaFilterHasItems = true;
+        metaBar.innerHTML = '';
+        var addGroup = function (label, items, kind) {
+            if (!items.length) return;
+            var lbl = document.createElement('span');
+            lbl.className = 'meta-filter-label';
+            lbl.textContent = label;
+            metaBar.appendChild(lbl);
+            items.forEach(function (text) {
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'meta-chip ' + (kind === 'author' ? 'meta-chip-author' : 'meta-chip-tag');
+                btn.dataset.metaFilter = text;
+                btn.dataset.metaKind = kind;
+                btn.setAttribute('aria-pressed', 'false');
+                btn.textContent = text;
+                metaBar.appendChild(btn);
+            });
+        };
+        addGroup('作者:', topAuthors, 'author');
+        addGroup('标签:', topTags, 'tag');
+
+        var clearFilterBtn = document.createElement('button');
+        clearFilterBtn.type = 'button';
+        clearFilterBtn.className = 'meta-filter-clear';
+        clearFilterBtn.id = 'metaFilterClear';
+        clearFilterBtn.textContent = '清除筛选';
+        clearFilterBtn.hidden = input.value.trim() === '';
+        clearFilterBtn.addEventListener('click', function () {
+            input.value = '';
+            input.dispatchEvent(new Event('input'));
+        });
+        metaBar.appendChild(clearFilterBtn);
+        if (metaToggle) metaToggle.hidden = false;
+        var hasActiveKw = input.value.trim() !== '';
+        setMetaFilterExpanded(metaFilterExpanded || hasActiveKw);
+        syncActiveMetaChips(input.value.trim().toLowerCase());
+        updateFilterToggleBadge(input.value.trim().toLowerCase());
+    }
+    window.syncMetaFilterBar = renderMetaFilterBar;
+
     function applyFilter(isInitial) {
         var kw = input.value.trim().toLowerCase();
         if (clearBtn) clearBtn.hidden = input.value.length === 0;
+        var metaClear = document.getElementById('metaFilterClear');
+        if (metaClear) metaClear.hidden = kw === '';
+        syncActiveMetaChips(kw);
+        updateFilterToggleBadge(kw);
+
         if (isInitial && kw === '') {
             var listCount = document.querySelectorAll('.list-view .file-item').length;
             var gridCount = document.querySelectorAll('.grid-view .file-item').length;
@@ -1102,17 +1815,8 @@ window.batchDownload = batchDownload;
         var visibleList = 0, visibleGrid = 0;
         var selectionChanged = false;
         document.querySelectorAll('.file-item').forEach(function (item) {
-            var lower = item.dataset.filterName;
-            if (lower === undefined) {
-                var raw = item.dataset.name;
-                if (!raw) {
-                    var nameEl = item.querySelector('.file-name-col');
-                    raw = nameEl ? nameEl.textContent : '';
-                }
-                lower = String(raw || '').trim().toLowerCase();
-                item.dataset.filterName = lower;
-            }
-            var match = kw === '' || lower.indexOf(kw) !== -1;
+            var data = item.dataset;
+            var match = matchesFileQuery(kw, data.name, data.metaTitle, data.metaAuthors, data.metaTags, data.metaId);
             var nextDisplay = match ? '' : 'none';
             if (item.style.display !== nextDisplay) item.style.display = nextDisplay;
             if (!match) {
@@ -1133,6 +1837,65 @@ window.batchDownload = batchDownload;
         }
     }
 
+    function closeDanglingQuote(token) {
+        var src = String(token || '');
+        var inQuotes = false;
+        var trailingEscape = false;
+        for (var i = 0; i < src.length; i++) {
+            var ch = src[i];
+            if (ch === '\\' && inQuotes) {
+                if (i + 1 < src.length) {
+                    i += 1;
+                } else {
+                    trailingEscape = true;
+                }
+                continue;
+            }
+            if (ch === '"') {
+                inQuotes = !inQuotes;
+            }
+        }
+        if (!inQuotes) return src;
+        return trailingEscape ? (src + '\\"') : (src + '"');
+    }
+
+    function toggleAdditiveMetaToken(kind, val) {
+        var cleanVal = String(val || '').trim();
+        if (!cleanVal) return;
+        var formatted = serializeFilterToken(kind, cleanVal);
+        var targetCanonical = normalizeFilterToken(formatted);
+        var rawTokens = splitFilterTokens(input.value);
+        var found = false;
+        var nextTokens = [];
+        rawTokens.forEach(function (tok) {
+            if (normalizeFilterToken(tok) === targetCanonical) {
+                found = true;
+            } else {
+                nextTokens.push(tok);
+            }
+        });
+        if (!found) {
+            if (nextTokens.length > 0) {
+                nextTokens[nextTokens.length - 1] = closeDanglingQuote(nextTokens[nextTokens.length - 1]);
+            }
+            nextTokens.push(formatted);
+        }
+        input.value = nextTokens.join(' ');
+        input.dispatchEvent(new Event('input'));
+    }
+    window.toggleAdditiveMetaToken = toggleAdditiveMetaToken;
+
+    document.addEventListener('click', function (e) {
+        var chip = e.target.closest('button.meta-chip[data-meta-filter]');
+        if (!chip) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var kind = chip.dataset.metaKind || 'tag';
+        var val = String(chip.dataset.metaFilter || '').trim();
+        if (!val) return;
+        toggleAdditiveMetaToken(kind, val);
+    }, true);
+
     input.addEventListener('input', function() { applyFilter(false); });
     input.addEventListener('keydown', function(e) {
         if (e.key === 'Escape' && input.value) {
@@ -1148,7 +1911,189 @@ window.batchDownload = batchDownload;
             input.focus({ preventScroll: true });
         });
     }
-    applyFilter(true);
+    var initialUrlQuery = '';
+    try {
+        initialUrlQuery = (new URLSearchParams(window.location.search).get('q') || '').trim();
+    } catch (e) {}
+    if (initialUrlQuery && !input.value.trim()) {
+        input.value = initialUrlQuery;
+    }
+    renderMetaFilterBar();
+    applyFilter(!input.value.trim());
+})();
+
+/* ========== 当前目录漫画元数据卡片 ========== */
+(function () {
+    var card = document.getElementById('dirMetaCard');
+    var cfgEl = document.getElementById('currentDirMetaConfig');
+    if (!card) return;
+
+    var initialCfg = { path: '', canJmView: false, dirImageCount: 0, metadata: null };
+    try {
+        if (cfgEl) initialCfg = Object.assign(initialCfg, JSON.parse(cfgEl.textContent || '{}'));
+    } catch (e) {}
+
+    function formatPageBadge(pageCount, dirImageCount) {
+        var total = Number(pageCount) || 0;
+        var local = Number(dirImageCount) || 0;
+        if (!total) return local > 0 ? ('本目录 ' + local + ' 张') : '';
+        if (local > 0 && local !== total) {
+            return '全书 ' + total + ' 页 · 本目录 ' + local + ' 张';
+        }
+        return total + ' 页';
+    }
+
+    function mk(tag, cls, text) {
+        var node = document.createElement(tag);
+        if (cls) node.className = cls;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+    }
+
+    function dirBasename(p) {
+        var clean = String(p || '').replace(/[\\/]+$/, '');
+        var idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'));
+        return idx >= 0 ? clean.slice(idx + 1) : clean;
+    }
+
+    function renderDirMetaCard(meta, dirPath, canJmView, dirImageCount) {
+        if (meta === undefined) {
+            meta = initialCfg.metadata;
+            dirPath = initialCfg.path;
+            canJmView = initialCfg.canJmView;
+            dirImageCount = initialCfg.dirImageCount;
+        }
+        if (!meta) {
+            card.innerHTML = '';
+            card.hidden = true;
+            return;
+        }
+
+        var targetPath = dirPath || initialCfg.path || '';
+        var folderName = dirBasename(targetPath) || meta.name || '当前目录';
+        card.innerHTML = '';
+
+        var head = mk('div', 'dir-meta-head');
+        var heading = mk('div', 'dir-meta-heading');
+        heading.appendChild(mk('h2', 'dir-meta-title', meta.name || folderName));
+
+        var badges = mk('div', 'dir-meta-badges');
+        if (meta.album_id) badges.appendChild(mk('span', 'dir-meta-badge is-brand', 'JM' + meta.album_id));
+        if (meta.filename) badges.appendChild(mk('span', 'dir-meta-badge', meta.filename));
+        var pageLabel = formatPageBadge(meta.page_count, dirImageCount);
+        if (pageLabel) badges.appendChild(mk('span', 'dir-meta-badge', pageLabel));
+        var episodeCount = Math.max((meta.episodes && meta.episodes.length) || 0, Number(meta.episode_count || 0));
+        if (episodeCount > 1) {
+            badges.appendChild(mk('span', 'dir-meta-badge', '共 ' + episodeCount + ' 话'));
+        }
+        heading.appendChild(badges);
+        head.appendChild(heading);
+
+        var actions = mk('div', 'dir-meta-actions');
+        if (canJmView && targetPath) {
+            var readBtn = mk('button', 'btn btn-primary btn-sm', '开始看本');
+            readBtn.type = 'button';
+            readBtn.addEventListener('click', function () {
+                if (typeof openJmView === 'function') openJmView(encodeURIComponent(targetPath), 'dir');
+            });
+            actions.appendChild(readBtn);
+        }
+        if (meta.source_url) {
+            var sourceLink = mk('a', 'btn btn-outline btn-sm', '禁漫原页 ↗');
+            sourceLink.href = meta.source_url;
+            sourceLink.target = '_blank';
+            sourceLink.rel = 'noopener noreferrer';
+            actions.appendChild(sourceLink);
+        }
+        if (targetPath) {
+            var updateBtn = mk('button', 'btn btn-outline btn-sm', '更新漫画信息');
+            updateBtn.type = 'button';
+            updateBtn.addEventListener('click', function () {
+                var prefill = (meta.photo && meta.photo.photo_id) || meta.album_id || '';
+                if (typeof backfillItemMetadata === 'function') {
+                    backfillItemMetadata(encodeURIComponent(targetPath), folderName, prefill, updateBtn);
+                }
+            });
+            actions.appendChild(updateBtn);
+        }
+        head.appendChild(actions);
+        card.appendChild(head);
+
+        var facts = [];
+        if (meta.pub_date && meta.pub_date !== '0') facts.push(['发布', meta.pub_date]);
+        if (meta.update_date && meta.update_date !== '0') facts.push(['更新', meta.update_date]);
+        if (meta.stats && meta.stats.likes) facts.push(['喜欢', meta.stats.likes]);
+        if (meta.stats && meta.stats.views) facts.push(['观看', meta.stats.views]);
+        if (meta.stats && typeof meta.stats.comment_count === 'number' && meta.stats.comment_count > 0) {
+            facts.push(['评论', String(meta.stats.comment_count)]);
+        }
+        if (facts.length) {
+            var factsRow = mk('div', 'dir-meta-facts');
+            facts.forEach(function (pair) {
+                var item = mk('span', 'dir-meta-fact', pair[0] + ':');
+                item.appendChild(mk('strong', '', pair[1]));
+                factsRow.appendChild(item);
+            });
+            card.appendChild(factsRow);
+        }
+
+        var normPath = function (p) {
+            return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+        };
+        var isRootShelf = Boolean(window.browserConfig && window.browserConfig.defaultPath &&
+            normPath(targetPath) === normPath(window.browserConfig.defaultPath));
+        var groups = mk('div', 'dir-meta-groups');
+        var addGroup = function (label, list, chipClass, filterKind) {
+            if (!list || !list.length) return;
+            var row = mk('div', 'dir-meta-group');
+            row.appendChild(mk('span', 'dir-meta-group-label', label));
+            list.forEach(function (val) {
+                if (filterKind) {
+                    var queryToken = typeof window.formatFilterToken === 'function'
+                        ? window.formatFilterToken(filterKind, val)
+                        : ((filterKind === 'author' ? '作者:' : '标签:') + val);
+                    var link = mk('a', 'meta-chip meta-chip-link ' + (chipClass || ''), val);
+                    link.href = '/?home=1&q=' + encodeURIComponent(queryToken);
+                    link.title = '按' + label + '筛选: ' + val;
+                    link.dataset.metaKind = filterKind;
+                    link.dataset.metaFilter = val;
+                    if (isRootShelf && typeof window.toggleAdditiveMetaToken === 'function') {
+                        link.addEventListener('click', function (ev) {
+                            ev.preventDefault();
+                            window.toggleAdditiveMetaToken(filterKind, val);
+                        });
+                    }
+                    row.appendChild(link);
+                } else {
+                    row.appendChild(mk('span', 'meta-chip ' + (chipClass || ''), val));
+                }
+            });
+            groups.appendChild(row);
+        };
+        addGroup('作者', meta.authors, 'meta-chip-author', 'author');
+        addGroup('作品', meta.works, '', '');
+        addGroup('角色', meta.actors, '', '');
+        addGroup('标签', meta.tags, 'meta-chip-tag', 'tag');
+        if (groups.childNodes.length) card.appendChild(groups);
+
+        if (meta.photo && meta.photo.photo_id) {
+            var ch = mk('div', 'dir-meta-chapter', '当前章节：');
+            var chLabel = '第 ' + (meta.photo.index || 1) + ' 话' +
+                (meta.photo.title ? (' · ' + meta.photo.title) : '') +
+                ' (JM' + meta.photo.photo_id + ')';
+            ch.appendChild(mk('strong', '', chLabel));
+            card.appendChild(ch);
+        }
+
+        if (meta.description) {
+            card.appendChild(mk('p', 'dir-meta-desc', meta.description));
+        }
+
+        card.hidden = false;
+    }
+
+    window.syncDirMetaCard = renderDirMetaCard;
+    renderDirMetaCard();
 })();
 
 /* ========== 最近浏览历史 ========== */
@@ -1230,7 +2175,7 @@ function toggleRecent(event) {
     if (panel.classList.contains('open')) {
         closeRecentPanel(false);
     } else {
-        closeBrowserMore(false);
+        closeOtherBrowserMenus('recent');
         renderRecent();
         panel.scrollTop = 0;
         panel.classList.add('open');
@@ -1251,11 +2196,21 @@ function closeBrowserMore(restoreFocus) {
     if (restoreFocus) menu.button.focus({ preventScroll: true });
 }
 
+function closeOtherBrowserMenus(except) {
+    if (except !== 'recent') closeRecentPanel(false);
+    if (except !== 'browserMore') closeBrowserMore(false);
+    if (except !== 'mobileTools' && typeof closeMobileToolsPanel === 'function') closeMobileToolsPanel(false);
+    if (except !== 'mobileView' && typeof closeMobileViewPanel === 'function') closeMobileViewPanel(false);
+    if (except !== 'sort' && typeof window.closeSortMenu === 'function') window.closeSortMenu(false);
+    if (except !== 'more') closeAllMoreMenus();
+}
+window.closeOtherBrowserMenus = closeOtherBrowserMenus;
+
 document.querySelectorAll('.browser-more').forEach(function (root) {
     var button = root.querySelector('.toolbar-menu-btn');
     var panel = document.getElementById(button.getAttribute('aria-controls'));
     function openMenu() {
-        closeRecentPanel(false);
+        closeOtherBrowserMenus('browserMore');
         closeBrowserMore(false);
         activeBrowserMenu = { root: root, button: button, panel: panel };
         panel.hidden = false;
@@ -1283,6 +2238,9 @@ document.querySelectorAll('.browser-more').forEach(function (root) {
 function dismissDirectoryPanels(event) {
     if (!event.target.closest('.recent-wrap')) closeRecentPanel(false);
     if (activeBrowserMenu && !activeBrowserMenu.root.contains(event.target)) closeBrowserMore(false);
+    if (typeof closeMobileToolsPanel === 'function' && !event.target.closest('#mobileToolsWrap')) closeMobileToolsPanel(false);
+    if (typeof closeMobileViewPanel === 'function' && !event.target.closest('#mobileViewWrap')) closeMobileViewPanel(false);
+    if (typeof window.closeSortMenu === 'function' && !event.target.closest('#sortMenuWrap')) window.closeSortMenu(false);
 }
 document.addEventListener('click', dismissDirectoryPanels);
 document.addEventListener('focusin', dismissDirectoryPanels);
@@ -1290,7 +2248,169 @@ document.addEventListener('keydown', function (event) {
     if (event.key !== 'Escape') return;
     closeRecentPanel(true);
     closeBrowserMore(true);
+    if (typeof closeMobileToolsPanel === 'function') closeMobileToolsPanel(true);
+    if (typeof closeMobileViewPanel === 'function') closeMobileViewPanel(true);
+    if (typeof window.closeSortMenu === 'function') window.closeSortMenu(true);
 });
+
+// 移动端顶栏「⋯ 更多」与行内视图切换浮层
+var mobileToolsBtn = document.getElementById('mobileToolsBtn');
+var mobileToolsPanel = document.getElementById('mobileToolsPanel');
+var mobileViewBtn = document.getElementById('mobileViewBtn');
+var mobileViewPanel = document.getElementById('mobileViewPanel');
+
+function syncMobileThemeMenuItem() {
+    var ico = document.getElementById('mobileMenuThemeIco');
+    var label = document.getElementById('mobileMenuThemeLabel');
+    var isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    if (ico && typeof icon === 'function') ico.innerHTML = icon(isDark ? 'sun' : 'moon');
+    if (label) label.textContent = isDark ? '切换浅色模式' : '切换深色模式';
+}
+
+function renderMobileRecent() {
+    var section = document.getElementById('mobileRecentSection');
+    var box = document.getElementById('mobileRecentList');
+    if (!section || !box) return;
+    var cur = recentPathKey(getCurPath());
+    var list = getRecent().filter(function (p) { return recentPathKey(p) !== cur; }).slice(0, 4);
+    box.innerHTML = '';
+    if (!list.length) {
+        section.hidden = true;
+        return;
+    }
+    section.hidden = false;
+    list.forEach(function (p) {
+        var a = document.createElement('a');
+        a.className = 'recent-entry';
+        a.href = 'javascript:';
+        a.title = p;
+        var iconSpan = document.createElement('span');
+        iconSpan.className = 'recent-entry-icon';
+        iconSpan.innerHTML = (typeof icon === 'function' && icon('folder')) ? icon('folder') : '';
+        var textSpan = document.createElement('span');
+        textSpan.className = 'recent-entry-text';
+        textSpan.textContent = p;
+        a.appendChild(iconSpan);
+        a.appendChild(textSpan);
+        a.addEventListener('click', function () {
+            closeMobileToolsPanel(false);
+            changeDir(p);
+        });
+        box.appendChild(a);
+    });
+}
+
+function closeMobileToolsPanel(restoreFocus) {
+    if (!mobileToolsPanel || mobileToolsPanel.hidden) return;
+    mobileToolsPanel.hidden = true;
+    if (mobileToolsBtn) {
+        mobileToolsBtn.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) mobileToolsBtn.focus({ preventScroll: true });
+    }
+}
+
+function closeMobileViewPanel(restoreFocus) {
+    if (!mobileViewPanel || mobileViewPanel.hidden) return;
+    mobileViewPanel.hidden = true;
+    if (mobileViewBtn) {
+        mobileViewBtn.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) mobileViewBtn.focus({ preventScroll: true });
+    }
+}
+
+function syncMobileViewControls(mode) {
+    var targetMode = mode || (document.getElementById('app').classList.contains('column-mode') ? 'column'
+        : document.getElementById('app').classList.contains('grid-mode') ? 'grid' : 'list');
+    var iconEl = document.getElementById('mobileViewBtnIco');
+    var iconName = targetMode === 'grid' ? 'grid' : targetMode === 'column' ? 'columns' : 'list';
+    if (iconEl && typeof icon === 'function') iconEl.innerHTML = icon(iconName);
+    if (mobileViewPanel) {
+        mobileViewPanel.querySelectorAll('[data-mobile-view]').forEach(function (btn) {
+            btn.setAttribute('aria-checked', btn.dataset.mobileView === targetMode ? 'true' : 'false');
+        });
+        var isColumn = targetMode === 'column';
+        var divEl = document.getElementById('mobileColumnOpsDivider');
+        var opsEl = document.getElementById('mobileColumnOpsBtn');
+        if (divEl) divEl.hidden = !isColumn;
+        if (opsEl) opsEl.hidden = !isColumn;
+    }
+}
+
+if (mobileToolsBtn && mobileToolsPanel) {
+    syncMobileThemeMenuItem();
+    if (typeof MutationObserver === 'function') {
+        new MutationObserver(syncMobileThemeMenuItem).observe(document.documentElement, {
+            attributes: true,
+            attributeFilter: ['data-theme']
+        });
+    }
+    mobileToolsBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var willOpen = mobileToolsPanel.hidden;
+        closeOtherBrowserMenus('mobileTools');
+        if (willOpen) {
+            renderMobileRecent();
+            syncMobileThemeMenuItem();
+            var selectMenuBtn = document.getElementById('mobileSelectMenuBtn');
+            if (selectMenuBtn) selectMenuBtn.classList.toggle('is-active', !!selectMode);
+            mobileToolsPanel.hidden = false;
+            mobileToolsPanel.scrollTop = 0;
+            mobileToolsBtn.setAttribute('aria-expanded', 'true');
+        } else {
+            closeMobileToolsPanel(false);
+        }
+    });
+    var mobileBlindboxBtn = document.getElementById('mobileBlindboxBtn');
+    if (mobileBlindboxBtn) {
+        mobileBlindboxBtn.addEventListener('click', function () {
+            closeMobileToolsPanel(false);
+            var trigger = document.getElementById('blindboxCurrent');
+            if (trigger) trigger.click();
+        });
+    }
+    var mobileMenuThemeBtn = document.getElementById('mobileMenuThemeBtn');
+    if (mobileMenuThemeBtn) {
+        mobileMenuThemeBtn.addEventListener('click', function () {
+            if (typeof window.toggleTheme === 'function') window.toggleTheme();
+            syncMobileThemeMenuItem();
+            closeMobileToolsPanel(false);
+        });
+    }
+    mobileToolsPanel.addEventListener('click', function (e) {
+        if (e.target.closest('button, a')) closeMobileToolsPanel(false);
+    });
+}
+
+if (mobileViewBtn && mobileViewPanel) {
+    syncMobileViewControls();
+    mobileViewBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        var willOpen = mobileViewPanel.hidden;
+        closeOtherBrowserMenus('mobileView');
+        if (willOpen) {
+            syncMobileViewControls();
+            mobileViewPanel.hidden = false;
+            mobileViewBtn.setAttribute('aria-expanded', 'true');
+        } else {
+            closeMobileViewPanel(false);
+        }
+    });
+    mobileViewPanel.querySelectorAll('[data-mobile-view]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            var nextView = btn.dataset.mobileView;
+            try { localStorage.setItem(VIEW_KEY, nextView); } catch (err) {}
+            applyView(nextView);
+            closeMobileViewPanel(false);
+        });
+    });
+    var mobileColOpsBtn = document.getElementById('mobileColumnOpsBtn');
+    if (mobileColOpsBtn && columnOperationsToggle) {
+        mobileColOpsBtn.addEventListener('click', function () {
+            columnOperationsToggle.click();
+            closeMobileViewPanel(false);
+        });
+    }
+}
 
 // 页面加载即记录当前目录
 // 最近目录决定回到哪里。位置只在同一个共享目录、文件夹和视图中复用。

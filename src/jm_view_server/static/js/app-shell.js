@@ -12,12 +12,19 @@ function renderShell(active) {
   // 注意：不放独立的“看本阅读”导航项——看本没有独立入口，
   // 它是从文件浏览页某个含图片的文件夹点“看本”按钮进入的（带 ?path=）。
   // 放一个 href=/ 的看本项会导致点击后回到文件首页、丢失当前目录 query。
-  const nav = [
-    { key: 'files',   label: '文件浏览', icon: 'folder',  href: '/' },
-    { key: 'message', label: '局域网消息', icon: 'chat',  href: '/message' },
-    { key: 'upload',  label: '上传文件', icon: 'upload',  href: '/upload_file' },
-    { key: 'settings', label: '设置', icon: 'settings', href: '/settings' },
+  const FAVORITES_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/></svg>';
+  const primaryNav = [
+    { key: 'files',     label: '文件浏览', icon: 'folder',  href: '/?home=1' },
+    { key: 'favorites', label: '收藏',     svg: FAVORITES_SVG, href: '/favorites' },
+    { key: 'message',   label: '局域网消息', icon: 'chat',  href: '/message' },
+    { key: 'upload',    label: '上传文件', icon: 'upload',  href: '/upload_file' },
   ];
+  const settingsNav = { key: 'settings', label: '设置', icon: 'settings', href: '/settings' };
+  const mobileNav = primaryNav.concat([settingsNav]);
+  const renderNavIcon = n => (n.svg ? n.svg : icon(n.icon));
+  const authAttr = document.documentElement.getAttribute('data-auth-enabled') ||
+    (document.body && document.body.getAttribute('data-auth-enabled'));
+  const showLogout = authAttr !== '0' && authAttr !== 'false';
   const sidebar = document.querySelector('.sidebar');
   if (sidebar) {
     sidebar.innerHTML = `
@@ -29,21 +36,22 @@ function renderShell(active) {
       </div>
       <div class="nav">
         <div class="nav-label">浏览</div>
-        ${nav.map(n => `<a href="${n.href}" class="nav-item ${n.key===active?'active':''}" title="${n.label}" aria-label="${n.label}"${n.key==='upload'?' data-jmv-upload-link':''}>${icon(n.icon)}<span>${n.label}</span></a>`).join('')}
+        ${primaryNav.map(n => `<a href="${n.href}" class="nav-item ${n.key===active?'active':''}" title="${n.label}" aria-label="${n.label}"${n.key==='upload'?' data-jmv-upload-link':''}>${renderNavIcon(n)}<span>${n.label}</span></a>`).join('')}
       </div>
       <div class="sidebar-foot">
         <div class="sidebar-theme-row">
-          <span class="sidebar-theme-label">深色模式</span>
+          <span class="sidebar-theme-title"><span class="sidebar-theme-ico" aria-hidden="true">${icon('moon')}</span><span class="sidebar-theme-label">深色模式</span></span>
           <button type="button" class="theme-toggle" role="switch" aria-checked="false" aria-label="切换深色模式" onclick="toggleTheme(this)"><span class="knob"></span></button>
         </div>
-        <a href="/logout" class="nav-item nav-item-danger" title="退出登录" aria-label="退出登录">${icon('logout')}<span>退出登录</span></a>
+        <a href="${settingsNav.href}" class="nav-item ${active==='settings'?'active':''}" title="${settingsNav.label}" aria-label="${settingsNav.label}">${renderNavIcon(settingsNav)}<span>${settingsNav.label}</span></a>
+        ${showLogout ? `<a href="/logout" class="nav-item nav-item-danger" title="退出登录" aria-label="退出登录">${icon('logout')}<span>退出登录</span></a>` : ''}
       </div>
       <div class="sidebar-resizer" id="sidebarResizer" title="拖拽调整宽度，拖到最窄自动折叠"></div>`;
   }
   initSidebarResize();
   const mbar = document.querySelector('.mobile-bar');
   if (mbar) {
-    mbar.innerHTML = nav.map(n => `<a href="${n.href}" class="${n.key===active?'active':''}"${n.key==='upload'?' data-jmv-upload-link':''}>${icon(n.icon)}<span>${n.label.replace('局域网','')}</span></a>`).join('');
+    mbar.innerHTML = mobileNav.map(n => `<a href="${n.href}" class="${n.key===active?'active':''}"${n.key==='upload'?' data-jmv-upload-link':''}>${renderNavIcon(n)}<span>${n.label.replace('局域网','')}</span></a>`).join('');
   }
   // 主题开关初始图标与无障碍状态
   if (window.syncThemeToggleControls) {
@@ -52,11 +60,14 @@ function renderShell(active) {
   // 外观偏好兜底应用（背景遮罩层挂到 body，需在 body ready 后）
   applyAppearance();
 
-  // 动态拉取后端版本号
+  // 动态拉取后端版本号及鉴权状态
   if (!/^\/login\/?$/.test(window.location.pathname || '')) {
     fetch('/api/info').then(r => (r.ok ? r.json() : null)).then(data => {
       const badge = document.getElementById('app-version-badge');
       if (badge && data && data.version) badge.textContent = `本地看本 · v${data.version}`;
+      if (data && data.auth_enabled === false) {
+        document.querySelectorAll('.sidebar-foot a[href="/logout"]').forEach(el => el.remove());
+      }
     }).catch(e => console.error('Failed to fetch app version:', e));
   }
   if (active === 'files' && window.location.pathname === '/') setTimeout(function() { showJmvOnboarding(false); }, 450);

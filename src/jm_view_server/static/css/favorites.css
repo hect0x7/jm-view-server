@@ -32,9 +32,70 @@
 .favorite-icon-button.is-copied { color:var(--success); }
 .favorite-remove { color:var(--brand); }
 .favorite-remove [data-favorite-icon] svg { fill:var(--brand-soft); }
-.favorites-section-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
-.favorites-section-title h2 { margin:0; font-size:15px; }
+.favorites-section-title { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+.favorites-section-title h2 { margin:0; font-size:15px; font-weight:600; }
 .favorites-section-title > span { color:var(--text-muted); font-size:12px; }
+.favorite-dirs-section { margin:18px 0 26px; }
+.favorites-images-heading { margin-top:4px; }
+.favorite-dirs-empty {
+  display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+  padding:16px 18px; border-radius:var(--r-lg);
+  border:1px dashed var(--border-strong); background:var(--bg-elevated);
+  color:var(--text-secondary); font-size:13px;
+}
+.favorite-dirs-empty[hidden], .favorite-dirs-grid[hidden] { display:none; }
+.favorite-dirs-empty > span:first-child { display:inline-flex; color:var(--text-muted); flex-shrink:0; }
+.favorite-dirs-empty > span:first-child svg { width:20px; height:20px; }
+.favorite-dirs-empty .btn { margin-left:auto; min-height:36px; padding:0 14px; font-size:13px; }
+.favorite-dirs-grid {
+  display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:10px;
+}
+.favorite-dir-card {
+  display:flex; align-items:center; gap:12px; min-width:0;
+  padding:12px 14px; border-radius:var(--r-md);
+  border:1px solid var(--border); background:var(--bg-elevated);
+  transition:border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.favorite-dir-card:hover { border-color:var(--border-strong); background:var(--surface-hover); }
+.favorite-dir-main {
+  flex:1; min-width:0; display:flex; align-items:center; gap:11px;
+  color:inherit; text-decoration:none;
+}
+.favorite-dir-ico {
+  width:34px; height:34px; flex-shrink:0; border-radius:var(--r-sm);
+  display:grid; place-items:center;
+  background:color-mix(in srgb, var(--text) 7%, transparent);
+  color:var(--text-secondary);
+}
+.favorite-dir-ico svg { width:18px; height:18px; }
+.favorite-dir-card:hover .favorite-dir-ico { color:var(--brand); background:var(--brand-soft); }
+.favorite-dir-text { flex:1; min-width:0; }
+.favorite-dir-name {
+  font-size:14px; font-weight:500; color:var(--text);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+.favorite-dir-path {
+  margin-top:2px; font-size:12px; color:var(--text-muted);
+  overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  font-variant-numeric:tabular-nums;
+}
+.favorite-dir-actions { display:flex; align-items:center; gap:4px; flex-shrink:0; }
+.favorite-dir-open {
+  display:inline-flex; align-items:center; justify-content:center;
+  height:32px; padding:0 12px; border-radius:var(--r-pill);
+  background:color-mix(in srgb, var(--text) 8%, transparent);
+  color:var(--text); font-size:12.5px; font-weight:500; text-decoration:none;
+  transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.favorite-dir-open:hover { background:var(--brand-soft); color:var(--brand); }
+.favorite-dir-remove {
+  width:32px; height:32px; border:0; border-radius:var(--r-sm);
+  background:transparent; color:var(--text-muted);
+  display:grid; place-items:center; cursor:pointer;
+  transition:background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+}
+.favorite-dir-remove svg { width:16px; height:16px; }
+.favorite-dir-remove:hover { background:color-mix(in srgb, var(--danger) 12%, transparent); color:var(--danger); }
 .favorites-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:16px; }
 .favorite-card { display:flex; flex-direction:column; align-self:start; border:1px solid var(--border); border-radius:16px; overflow:hidden; background:var(--bg-elevated); min-width:0; transition:border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); }
 .favorite-card:hover { border-color:var(--border-strong); box-shadow:var(--shadow-md); transform:translateY(-2px); }

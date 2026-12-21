@@ -130,6 +130,11 @@
     save(ORIGIN, {source, openFromDir}, true);
   }
 
+  function bookTitleOf(item) {
+    if (!item) return '';
+    return String(item.display_title || item.album_title || item.title || '');
+  }
+
   function addLater(gesture) {
     if (!current || byId('player').hidden) return;
     const items = readLater();
@@ -138,7 +143,7 @@
       else openLater();
       return;
     }
-    if (items) items.unshift({path: current.path, title: current.title, count: current.count,
+    if (items) items.unshift({path: current.path, title: bookTitleOf(current), count: current.count,
       cover: current.cover || current.previews[0].path, addedAt: Date.now()});
     if (!writeLater(items)) return;
     if (dismissToast) dismissToast();
@@ -166,16 +171,41 @@
     });
     byId('startReading').href = readerUrl(current.path, sample.path, 'blindbox');
     byId('readLabel').textContent = sample.page === 1 ? '开始阅读' : '从第 ' + sample.page + ' 页读';
-    showArt(thumb(sample.path, 960, 1440), current.title + ' 第 ' + sample.page + ' 页', direction);
+    showArt(thumb(sample.path, 960, 1440), bookTitleOf(current) + ' 第 ' + sample.page + ' 页', direction);
     save(SESSION, {source, albums, limited, cards, cursor}, true);
+  }
+
+  function renderBookMetaChips(item) {
+    const host = byId('boxMetaChips');
+    if (!host) return;
+    host.replaceChildren();
+    if (!item) { host.hidden = true; return; }
+    const addChip = (text, cls) => {
+      const span = document.createElement('span');
+      span.className = 'box-chip' + (cls ? ' ' + cls : '');
+      span.textContent = text;
+      host.appendChild(span);
+    };
+    if (item.album_id) addChip('JM' + item.album_id, 'is-id');
+    const authors = Array.isArray(item.authors) ? item.authors.filter(Boolean) : [];
+    authors.slice(0, 2).forEach(a => addChip(String(a), 'is-author'));
+    const tags = Array.isArray(item.tags) ? item.tags.filter(Boolean) : [];
+    tags.slice(0, 4).forEach(t => addChip(String(t), 'is-tag'));
+    if (tags.length > 4) addChip('+' + (tags.length - 4), 'is-more');
+    host.hidden = host.childNodes.length === 0;
   }
 
   function draw(direction) {
     const card = cards[cursor];
     current = albums.find(item => item.path === card.path);
-    byId('bookTitle').title = byId('bookTitle').textContent = current.title;
+    const displayTitle = bookTitleOf(current);
+    byId('bookTitle').textContent = displayTitle;
+    byId('bookTitle').title = (current.title && current.title !== displayTitle)
+      ? (displayTitle + ' (' + current.title + ')')
+      : displayTitle;
     byId('bookSize').textContent = current.count + ' 页';
     byId('readState').textContent = readBefore(current) ? '读过' : '未读';
+    renderBookMetaChips(current);
     byId('previousBook').disabled = cursor === 0;
     byId('nextBook').disabled = albums.length === 1;
     byId('shelf').href = '/?' + new URLSearchParams({path: source});
