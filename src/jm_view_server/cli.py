@@ -26,6 +26,7 @@ EPILOG = """\
   jms ~/comics -o op.yml             # 加载 jmcomic 配置, 开启在线下载
   jms D:/ --ip-whitelist 192.168.1.10,192.168.1.11
   jms backfill-meta ~/comics --dry-run  # 预览存量漫画目录的元数据批量补写
+  jms update                         # 检查并安装新版本（--check 只检查）
 
 启动后用浏览器访问提示的局域网地址即可(手机与电脑需在同一局域网)。
 """
@@ -33,8 +34,11 @@ EPILOG = """\
 
 def build_parser():
     """构造 argparse 解析器。单独抽出便于测试。"""
+    from . import runtime
     from .driver import is_android
     default_port = 8080 if is_android() else JmServer.DEFAULT_PORT
+    # 冻结版（PyInstaller）没有可热重载的源码，默认关闭自动重载
+    default_reload = not runtime.is_frozen()
 
     parser = argparse.ArgumentParser(
         prog='jms',
@@ -66,10 +70,12 @@ def build_parser():
     debug_options.add_argument('--no-debug', action='store_false', dest='debug',
                                help='关闭开发调试（默认关闭，不影响自动重载）')
     reload_options = parser.add_mutually_exclusive_group()
-    reload_options.add_argument('--reload', action='store_true', dest='reload', default=True,
-                                help='代码修改后自动重载（默认开启）')
+    reload_options.add_argument('--reload', action='store_true', dest='reload', default=default_reload,
+                                help='代码修改后自动重载（源码/pip 安装默认开启，独立安装包不可用）')
     reload_options.add_argument('--no-reload', action='store_false', dest='reload',
                                 help='关闭代码自动重载')
+    parser.add_argument('--no-update-check', action='store_true', default=False,
+                        help='启动时不在后台检查新版本（也可设置环境变量 JMV_NO_UPDATE_CHECK=1）')
     parser.add_argument('-v', '--version', action='version',
                         version='%(prog)s {}'.format(__version__))
     return parser
@@ -119,12 +125,14 @@ def build_run_kwargs(args):
     if args.ssl:
         kwargs['ssl_context'] = 'adhoc'
     kwargs['debug'] = args.debug
-    kwargs['use_reloader'] = args.reload
+    from . import runtime
+    kwargs['use_reloader'] = args.reload and not runtime.is_frozen()
     kwargs['reloader_type'] = 'stat'
     return kwargs
 
 
 def print_banner(args):
+    from . import runtime
     from .driver import get_lan_ip
     scheme = 'https' if args.ssl else 'http'
     lan_ip = get_lan_ip()
@@ -132,11 +140,20 @@ def print_banner(args):
     print('jm-view-server v{} 已启动'.format(__version__))
     print('共享目录 : {}'.format(args.path))
     print('本机访问 : {}://127.0.0.1:{}'.format(scheme, args.port))
+    lan_url = None
     if args.host == '0.0.0.0':
-        print('局域网访问: {}://{}:{}'.format(scheme, lan_ip, args.port))
+        lan_url = '{}://{}:{}'.format(scheme, lan_ip, args.port)
+        print('局域网访问: {}'.format(lan_url))
     if not args.password:
         print('提示     : 未设置密码, 任何人都能访问, 建议用 -P 设置密码')
-    print('自动重载 : {}，界面文件修改后刷新即可'.format('开启' if args.reload else '关闭'))
+    if not runtime.is_frozen():
+        print('自动重载 : {}，界面文件修改后刷新即可'.format('开启' if args.reload else '关闭'))
+    if lan_url:
+        from .desktop.launcher import terminal_qr
+        qr_text = terminal_qr(lan_url)
+        if qr_text:
+            print('手机扫码访问:')
+            print(qr_text)
     print('按 Ctrl+C 停止服务')
     print('=' * 48)
 
@@ -213,12 +230,41 @@ def run_backfill_cli(argv, client=None):
     return report
 
 
+def _configure_stdio():
+    """防止非 UTF-8 控制台或管道（如英文 Windows cp1252）在打印中文时抛 UnicodeEncodeError。"""
+    import sys
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None or not hasattr(stream, 'reconfigure'):
+            continue
+        try:
+            if stream.isatty():
+                stream.reconfigure(errors='replace')
+            else:
+                stream.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
+
+
 def main(argv=None):
     import sys
+    from . import runtime
     raw_argv = list(sys.argv[1:] if argv is None else argv)
+    # 内部子命令（视频缩略图子进程、更新助手）必须最先分发，绝不能启动服务器
+    if runtime.dispatch_internal(raw_argv):
+        return
+    _configure_stdio()
     if raw_argv and raw_argv[0] == 'backfill-meta':
         run_backfill_cli(raw_argv[1:])
         return
+    if raw_argv and raw_argv[0] == 'update':
+        from . import updater
+        sys.exit(updater.run_update_cli(raw_argv[1:]))
+    if runtime.is_frozen():
+        runtime.cleanup_old_update_files()
+        if not raw_argv:
+            # 冻结版双击 / 不带参数运行：进入桌面模式（记住目录、端口自动回退、打开浏览器）
+            from .desktop.launcher import run_desktop
+            sys.exit(run_desktop([], console=True))
 
     parser = build_parser()
     args = parser.parse_args(raw_argv)
@@ -232,6 +278,10 @@ def main(argv=None):
     run_kwargs = build_run_kwargs(args)
     if os.environ.get('WERKZEUG_RUN_MAIN') != 'true':
         print_banner(args)
+        if not args.no_update_check:
+            # 后台线程检查一次；源码模式 / JMV_NO_UPDATE_CHECK=1 时 updater 自行跳过
+            from . import updater
+            updater.start_background_check()
 
     try:
         server.run(**run_kwargs)

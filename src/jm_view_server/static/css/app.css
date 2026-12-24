@@ -516,6 +516,10 @@ input, textarea { font-family: inherit; }
 .nav-item-danger { margin-top: var(--sp-1); }
 .nav-item-danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
 .nav-item .count { margin-left: auto; font-size: var(--fs-caption); font-family: var(--font-sans); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+/* 设置入口“有新版本”提示点：挂在图标右上角（不是文字旁），侧栏折叠或移动底栏时同样可见 */
+.nav-ico { position: relative; display: inline-flex; flex-shrink: 0; font-style: normal; line-height: 0; }
+.nav-ico .update-dot { display: none; position: absolute; top: -2px; right: -3px; width: 6px; height: 6px; border-radius: 50%; background: var(--brand); box-shadow: 0 0 0 2px var(--bg-elevated); pointer-events: none; }
+.has-update .nav-ico .update-dot { display: block; }
 
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: var(--sp-1); padding-top: var(--sp-3); border-top: 1px solid var(--border); }
 .sidebar-theme-row { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); padding: 7px 12px; }

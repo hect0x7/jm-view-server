@@ -1,0 +1,112 @@
+/* ============================================================
+   局域网二维码：顶栏浮层 / 移动端居中弹层 / 设置页内嵌
+   二维码底板刻意保持浅色（扫码器需要“浅底深码”），暗色模式下只把底板
+   稍微压暗以减少眩光，对比度仍远高于识别阈值。颜色全部经变量控制。
+   ============================================================ */
+:root {
+  --qr-plate-bg: #ffffff;
+  --qr-ink: #111318;
+  --qr-plate-border: var(--border);
+}
+:root[data-theme="dark"] {
+  --qr-plate-bg: #f3f4f6;
+  --qr-ink: #0b0c10;
+  --qr-plate-border: transparent;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --qr-plate-bg: #f3f4f6;
+    --qr-ink: #0b0c10;
+    --qr-plate-border: transparent;
+  }
+}
+
+/* ---------- 通用内容：底板 + 地址 + 复制 ---------- */
+.lan-qr-body { display: grid; gap: 12px; justify-items: center; min-width: 0; }
+.lan-qr-plate {
+  width: 196px; max-width: 100%; aspect-ratio: 1 / 1; box-sizing: border-box;
+  display: grid; place-items: center; padding: 8px;
+  border: 1px solid var(--qr-plate-border); border-radius: 12px;
+  background: var(--qr-plate-bg); color: var(--qr-ink);
+  color-scheme: only light; forced-color-adjust: none;
+}
+.lan-qr-code { width: 100%; height: 100%; display: grid; place-items: center; text-align: center; font-size: 12px; line-height: 1.6; }
+.lan-qr-code svg { display: block; width: 100%; height: 100%; color: var(--qr-ink); }
+.lan-qr-plate.is-loading .lan-qr-code {
+  width: 72%; height: 72%; border-radius: 6px;
+  background: color-mix(in srgb, var(--qr-ink) 8%, var(--qr-plate-bg));
+  animation: lanQrPulse 1.1s ease-in-out infinite;
+}
+.lan-qr-plate.is-error .lan-qr-code { padding: 12px; color: var(--qr-ink); }
+@keyframes lanQrPulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
+
+.lan-qr-info { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.lan-qr-hint { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.6; text-align: center; }
+.lan-qr-url-row { display: flex; flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; }
+.lan-qr-url {
+  min-width: 0; padding: 7px 9px; border-radius: var(--r-sm);
+  background: var(--bg-sunken); color: var(--text); text-align: center;
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.5;
+  overflow-wrap: anywhere; user-select: all;
+}
+.lan-qr-copy { justify-content: center; min-height: 36px; gap: 6px; }
+.lan-qr-copy-ico { display: inline-flex; }
+.lan-qr-copy svg { width: 15px; height: 15px; }
+.lan-qr-copy.is-copied { border-color: var(--success); color: var(--success); }
+.lan-qr-warn {
+  margin: 0; padding: 8px 10px; border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--warning) 12%, var(--bg-sunken));
+  color: color-mix(in srgb, var(--warning) 70%, var(--text));
+  font-size: 12px; line-height: 1.6;
+}
+.lan-qr-warn[hidden] { display: none; }
+.lan-qr-warn code { font-family: var(--font-mono); white-space: nowrap; }
+
+/* ---------- 顶栏浮层 ---------- */
+.lan-qr-pop {
+  position: fixed; z-index: 1160; box-sizing: border-box;
+  width: 292px; max-width: calc(100vw - 16px); padding: 12px 14px 14px;
+  opacity: 0; transform: translateY(-4px);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.lan-qr-pop[hidden] { display: none; }
+.lan-qr-pop.is-open { opacity: 1; transform: none; }
+.lan-qr-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.lan-qr-head-ico { display: inline-flex; color: var(--brand); }
+.lan-qr-head-ico svg { width: 16px; height: 16px; }
+.lan-qr-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.lan-qr-close {
+  display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0;
+  border: 0; border-radius: var(--r-sm); background: transparent; color: var(--text-secondary); cursor: pointer;
+}
+.lan-qr-close:hover { background: var(--surface-hover); color: var(--text); }
+.lan-qr-close:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-ring); }
+.lan-qr-close svg { width: 16px; height: 16px; }
+
+/* ---------- 移动端/窄屏：居中弹层 + 遮罩 ---------- */
+.lan-qr-backdrop {
+  position: fixed; inset: 0; z-index: 1159;
+  background: rgb(0 0 0 / .45); backdrop-filter: blur(3px);
+}
+.lan-qr-backdrop[hidden] { display: none; }
+.lan-qr-pop.is-sheet {
+  left: 50%; top: 50%; width: min(340px, calc(100vw - 32px));
+  max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 16px 18px 18px; border-radius: 18px;
+  transform: translate(-50%, calc(-50% + 8px));
+}
+.lan-qr-pop.is-sheet.is-open { transform: translate(-50%, -50%); }
+.lan-qr-pop.is-sheet .lan-qr-plate { width: 228px; }
+@media (max-width: 640px) {
+  .lan-qr-copy { min-height: 44px; }
+}
+
+/* ---------- 顶栏胶囊：二维码图标 ---------- */
+.addr-pill .addr-qr-ico { display: inline-flex; color: var(--text-muted); }
+.addr-pill:hover .addr-qr-ico, .addr-pill[aria-expanded="true"] .addr-qr-ico { color: var(--brand); }
+.addr-pill[aria-expanded="true"] { border-color: var(--brand); color: var(--text); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lan-qr-pop, .lan-qr-plate.is-loading .lan-qr-code { transition: none !important; animation: none !important; }
+}

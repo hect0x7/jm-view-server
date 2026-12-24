@@ -65,8 +65,11 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
                          static_url_path='/static',
                          )
         # Template edits take effect on the next request without restarting Python.
-        self.app.config['TEMPLATES_AUTO_RELOAD'] = True
+        # Frozen packages never change on disk, so skip the per-request mtime checks.
+        from . import runtime
+        self.app.config['TEMPLATES_AUTO_RELOAD'] = not runtime.is_frozen()
         self.app.before_request(self._validate_request_origin)
+        self.app.before_request(self._guard_data_home_request)
         @self.app.after_request
         def finalize_response(response):
             # 文件列表会同时携带列表/网格两套响应式 DOM，目录名较长时 HTML
@@ -95,6 +98,9 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         self.app.config['ROOT_DIR'] = os.path.abspath(default_path)
         self.extra = extra
         self.ip_whitelist = ip_whitelist
+        # 桌面启动器（desktop.launcher.DesktopApp）在桌面模式下注入，命令行模式为 None
+        self.desktop_app = None
+        self._routes_registered = False
 
         @self.app.context_processor
         def inject_template_flags():
@@ -237,6 +243,63 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
                 if not self._origin_matches_request(referer, req_scheme, req_hostname, req_port):
                     abort(403)
 
+    _QUERY_PATH_ENDPOINTS = frozenset({
+        'index', 'explore', 'jm_view', 'view_file', 'api_thumbnail', 'api_jm_images',
+        'spa_view', 'api_list_files', 'api_album_images', 'api_open_file',
+        'api_delete_path', 'api_download_zip', 'api_metadata', 'api_metadata_raw',
+        'api_radio_context', 'blindbox', 'api_blindbox', 'api_cuts', 'upload',
+        'file_content',
+    })
+    _DEFAULT_ROOT_FALLBACK_ENDPOINTS = frozenset({
+        'index', 'spa_view', 'api_list_files', 'blindbox', 'api_blindbox',
+    })
+    _JSON_PATH_ENDPOINTS = frozenset({
+        'api_metadata_backfill', 'api_favorites', 'api_copy_favorites',
+        'api_cuts', 'api_cut',
+    })
+
+    @staticmethod
+    def _deny_data_home():
+        if (request.path or '').startswith('/api/'):
+            return jsonify({
+                'error': 'Permission denied: Cannot access internal application data directory.',
+            }), 403
+        abort(403)
+
+    def _guard_data_home_request(self):
+        """禁止所有文件/图片/下载/元数据接口读写 ``runtime.data_home()`` 及其子目录。"""
+        from .routes.files import is_protected_data_path
+
+        endpoint = request.endpoint or ''
+        if endpoint in self._QUERY_PATH_ENDPOINTS:
+            for key in ('path', 'dir', 'openFromDir', 'blindbox', 'source'):
+                for value in request.args.getlist(key):
+                    if is_protected_data_path(value):
+                        return self._deny_data_home()
+            if (endpoint in self._DEFAULT_ROOT_FALLBACK_ENDPOINTS and
+                    'path' not in request.args and
+                    is_protected_data_path(self.file_manager.default_path)):
+                return self._deny_data_home()
+            if endpoint == 'file_content':
+                directory = request.args.get('dir') or self.file_manager.get_current_path()
+                filename = (request.view_args or {}).get('filename') or ''
+                candidate = os.path.join(os.path.abspath(directory), filename) if filename else directory
+                if is_protected_data_path(directory) or is_protected_data_path(candidate):
+                    return self._deny_data_home()
+
+        if (endpoint in self._JSON_PATH_ENDPOINTS and
+                request.method in self._STATE_CHANGING_METHODS):
+            body = request.get_json(silent=True)
+            if isinstance(body, dict):
+                for key in ('path', 'destination', 'source'):
+                    if is_protected_data_path(body.get(key)):
+                        return self._deny_data_home()
+                items = body.get('items')
+                if isinstance(items, list):
+                    for item in items:
+                        if isinstance(item, dict) and is_protected_data_path(item.get('path')):
+                            return self._deny_data_home()
+
     def __hook_jm_logging(self):
         import jmcomic
         def executor_log(topic: str, msg, e=None):
@@ -354,6 +417,12 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         self.app.add_url_rule('/api/metadata/backfill', 'api_metadata_backfill',
                               self.api_metadata_backfill, methods=['POST'])
 
+        # 自动更新、桌面控制与局域网二维码（各自模块导出 register(server)）
+        from .routes import desktop as desktop_routes, qr as qr_routes, update as update_routes
+        update_routes.register(self)
+        desktop_routes.register(self)
+        qr_routes.register(self)
+
     def get_display_host(self, lan_ip_getter=None) -> str:
         """
         返回页眉/消息页展示的访问主机名（可直接拼 `:port`）：
@@ -377,29 +446,45 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
             return f'[{host}]'
         return host
 
+    def prepare(self, host=None, port=None):
+        """记录监听地址并注册路由（幂等）。桌面启动器用 make_server 自行服务时调用。"""
+        if host:
+            self.extra['host'] = host
+        if port:
+            self.extra['port'] = port
+        if not self._routes_registered:
+            self.register_routes()
+            self._routes_registered = True
+
     def run(self, **kwargs):
         kwargs.setdefault('port', self.DEFAULT_PORT)
-        if kwargs.get('host'):
-            self.extra['host'] = kwargs['host']
-        if kwargs.get('port'):
-            self.extra['port'] = kwargs['port']
+        from . import runtime
+        if runtime.is_frozen():
+            # werkzeug 的 reloader 会用 sys.executable 重新拉起自身，冻结版不可用
+            kwargs['use_reloader'] = False
         if kwargs.get('use_reloader', kwargs.get('debug', self.app.debug)):
             # The child inherits this process-local key so reloads keep login cookies valid.
             if not os.environ.get('FLASK_SECRET_KEY'):
                 os.environ['FLASK_SECRET_KEY'] = self.app.secret_key
-        self.register_routes()
+        self.prepare(kwargs.get('host'), kwargs.get('port'))
         # 监听在所有 IP 地址上
         self.app.run(**kwargs)
 
     def api_info(self):
-        from . import __version__
+        from . import __version__, runtime, updater
         return jsonify({
             'version': __version__,
             'name': 'jm-view-server',
             'auth_enabled': bool(self.password),
+            'mode': runtime.install_kind(),
+            'desktop': self.desktop_app is not None,
+            # 只读本地缓存，请求处理路径上绝不发网络请求
+            'update': updater.cached_summary(),
         })
 
     def handle_img_overwrite(self, img_overwrite: dict):
+        if not img_overwrite:
+            return
         bg_dir = os.path.abspath(__file__ + '/../static/img/')
         for orig_filename, overwrite_filepath in img_overwrite.items():
             orig_filepath = os.path.join(bg_dir, orig_filename)

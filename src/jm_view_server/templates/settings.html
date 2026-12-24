@@ -19,6 +19,8 @@
   </script>
   <link rel="stylesheet" href="/static/css/app.css?t={{ randomArg }}">
   <link rel="stylesheet" href="/static/css/sync-settings.css?t={{ randomArg }}">
+  <link rel="stylesheet" href="/static/css/lan-qr.css?t={{ randomArg }}">
+  <link rel="stylesheet" href="/static/css/settings-about.css?t={{ randomArg }}">
 </head>
 <body class="settings-page">
 <div class="app">
@@ -41,6 +43,7 @@
           <a href="#shortcuts"><span class="settings-icon" data-settings-icon="keyboard" aria-hidden="true"></span>快捷键</a>
           <a href="#data"><span class="settings-icon" data-settings-icon="database" aria-hidden="true"></span>本地数据</a>
           <a href="#sync"><span class="settings-icon" data-settings-icon="sync" aria-hidden="true"></span>跨设备同步</a>
+          <a href="#about"><span class="settings-icon" data-settings-icon="info" aria-hidden="true"></span>关于与更新</a>
         </nav>
 
         <main class="settings-main">
@@ -260,6 +263,92 @@
               <p id="syncRemote" class="sync-remote-note"><span class="settings-icon" data-settings-icon="lock" aria-hidden="true"></span>同步范围由服务器电脑设置。</p>
             </div>
           </section>
+          <section class="settings-section" id="about">
+            <div class="settings-section-head"><div><span class="settings-icon settings-heading-icon" data-settings-icon="info" aria-hidden="true"></span><h2>关于与更新</h2></div><p>版本更新、手机扫码连接和服务管理。</p></div>
+            <div id="aboutSettings" class="about-grid" data-loopback="false">
+              <div class="sync-panel settings-card about-panel" id="aboutUpdatePanel" data-status="idle">
+                <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="download" aria-hidden="true"></span><div><h3>版本与更新</h3><p class="sync-description" id="aboutModeLabel">正在读取运行信息</p></div><span class="sync-badge" id="aboutUpdateBadge">未检查</span></div>
+                <div class="about-version-row">
+                  <div class="about-ver-pill"><span>当前</span><b id="aboutCurrentVersion">—</b></div>
+                  <span class="about-ver-arrow" id="aboutVerArrow" aria-hidden="true" hidden><span class="settings-icon" data-settings-icon="chevronRight"></span></span>
+                  <div class="about-ver-pill is-latest" id="aboutLatestPill" hidden><span>最新</span><b id="aboutLatestVersion">—</b></div>
+                  <div class="about-version-actions">
+                    <button type="button" class="btn btn-outline" id="aboutCheckBtn"><span class="settings-icon" data-settings-icon="sync" aria-hidden="true"></span>检查更新</button>
+                    <button type="button" class="btn btn-primary" id="aboutApplyBtn" hidden><span class="settings-icon" data-settings-icon="download" aria-hidden="true"></span>立即更新</button>
+                  </div>
+                </div>
+                <ul class="about-meta" aria-label="版本信息">
+                  <li id="aboutPublished" hidden></li>
+                  <li id="aboutAssetSize" hidden></li>
+                  <li id="aboutShaBadge" class="is-verified" hidden><span class="settings-icon" data-settings-icon="lock" aria-hidden="true"></span>SHA-256 校验</li>
+                  <li>上次检查 <span id="aboutCheckedAt">—</span></li>
+                </ul>
+                <div class="sync-status-box"><span class="sync-status-dot" aria-hidden="true"></span><div><p id="aboutUpdateStatus" class="about-status-text" role="status" aria-live="polite">尚未检查更新</p></div></div>
+                <div class="about-progress" id="aboutProgress" hidden>
+                  <div class="about-progress-track" role="progressbar" aria-label="更新进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="aboutProgressTrack"><div class="about-progress-bar" id="aboutProgressBar"></div></div>
+                  <span class="about-progress-text" id="aboutProgressText">0%</span>
+                </div>
+                <div class="about-pip" id="aboutPip" hidden><code id="aboutPipCommand"></code><button type="button" class="btn btn-outline" id="aboutPipCopy"><span class="settings-icon" data-settings-icon="copy" aria-hidden="true"></span>复制命令</button></div>
+                <section class="about-changelog" id="aboutChangelog" aria-labelledby="aboutChangelogTitle" hidden>
+                  <div class="about-changelog-head"><h4 id="aboutChangelogTitle">更新内容</h4><span class="about-changelog-date" id="aboutChangelogDate"></span></div>
+                  <div class="about-changelog-body" id="aboutNotes"></div>
+                  <button type="button" class="about-changelog-toggle" id="aboutChangelogToggle" aria-expanded="false" aria-controls="aboutNotes" hidden>展开全部</button>
+                </section>
+                <div class="about-links" id="aboutLinks" hidden>
+                  <div class="about-link-row" id="aboutReleaseRow"><span class="about-link-label">发布页面</span><code class="about-link-url" id="aboutReleaseUrl"></code><button type="button" class="about-icon-btn" data-copy-from="aboutReleaseUrl" title="复制链接" aria-label="复制发布页面链接"><span class="settings-icon" data-settings-icon="copy" aria-hidden="true"></span></button><a class="about-icon-btn" id="aboutReleaseLink" href="https://github.com/hect0x7/jm-view-server/releases" target="_blank" rel="noopener noreferrer" title="在新标签页打开" aria-label="打开发布页面"><span class="settings-icon" data-settings-icon="externalLink" aria-hidden="true"></span></a></div>
+                  <div class="about-link-row" id="aboutDownloadRow" hidden><span class="about-link-label">安装包</span><code class="about-link-url" id="aboutDownloadUrl"></code><button type="button" class="about-icon-btn" data-copy-from="aboutDownloadUrl" title="复制链接" aria-label="复制安装包下载链接"><span class="settings-icon" data-settings-icon="copy" aria-hidden="true"></span></button><a class="about-icon-btn" id="aboutDownloadLink" href="#" target="_blank" rel="noopener noreferrer" title="在新标签页下载" aria-label="下载安装包"><span class="settings-icon" data-settings-icon="externalLink" aria-hidden="true"></span></a></div>
+                </div>
+                <p class="sync-footnote" id="aboutUpdateFootnote" hidden></p>
+              </div>
+              <div class="sync-panel settings-card about-panel" id="aboutSourcePanel">
+                <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="slider" aria-hidden="true"></span><div><h3>更新设置</h3><p class="sync-description">是否自动检查，以及从哪里获取新版本。</p></div><span class="sync-badge" id="aboutSourceBadge">只读</span></div>
+                <button id="aboutAutoCheck" type="button" class="settings-switch-row settings-switch-button sync-toggle about-toggle" role="switch" aria-checked="true" disabled><span><b>启动时自动检查更新</b><small>只在后台检查并提示，不会自动安装</small></span><i aria-hidden="true"></i></button>
+                <div class="about-field">
+                  <div class="about-field-head"><span class="about-field-label">当前更新源</span><span class="sync-badge" id="aboutFeedKind">官方</span></div>
+                  <code class="about-link-url about-feed-url" id="aboutActiveFeed">—</code>
+                </div>
+                <p class="sync-footnote" id="aboutFeedEnvNote" hidden>已通过环境变量 JMV_UPDATE_FEED 指定更新源，下面的自定义地址暂不生效。</p>
+                <details class="about-feed-editor" id="aboutFeedEditor" hidden>
+                  <summary>自定义更新地址 / 镜像源</summary>
+                  <label class="about-field-label" for="aboutFeedInput">更新地址</label>
+                  <input id="aboutFeedInput" class="settings-input about-feed-input" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="留空使用官方 GitHub Releases">
+                  <p class="sync-footnote about-feed-help" id="aboutFeedTrustNote">仅填写可信 HTTPS 镜像源；安装包与 SHA-256 校验和均来自该源。</p>
+                  <div class="sync-actions">
+                    <button type="button" class="btn btn-primary" id="aboutFeedSave"><span class="settings-icon" data-settings-icon="check" aria-hidden="true"></span>保存</button>
+                    <button type="button" class="btn btn-outline" id="aboutFeedReset"><span class="settings-icon" data-settings-icon="reset" aria-hidden="true"></span>恢复官方地址</button>
+                  </div>
+                  <p class="sync-footnote" id="aboutFeedHint" role="status" hidden></p>
+                </details>
+              </div>
+              <div class="sync-panel settings-card about-panel" id="aboutQrPanel">
+                <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="qrcode" aria-hidden="true"></span><div><h3>手机扫码连接</h3><p class="sync-description">手机和这台电脑连同一个 Wi-Fi，扫码即可打开。</p></div></div>
+                <div id="aboutQrMount" class="about-qr-mount"></div>
+              </div>
+              <div class="sync-panel settings-card about-panel" id="aboutDesktopPanel" data-desktop="false" hidden>
+                <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="settings" aria-hidden="true"></span><div><h3>服务管理</h3><p class="sync-description" id="aboutDesktopDesc">仅在运行服务的电脑上可见。</p></div><span class="sync-badge is-active">本机管理</span></div>
+                <dl class="about-facts about-facts-stack">
+                  <div><dt>共享目录</dt><dd class="about-path" id="aboutRoot">—</dd></div>
+                  <div><dt>访问端口</dt><dd id="aboutPort">—</dd></div>
+                  <div><dt>已运行</dt><dd id="aboutUptime">—</dd></div>
+                </dl>
+                <div class="sync-actions about-desktop-only">
+                  <button type="button" class="btn btn-outline" id="aboutPickFolder"><span class="settings-icon" data-settings-icon="folderOpen" aria-hidden="true"></span>更改目录</button>
+                  <button type="button" class="btn btn-outline" id="aboutEditPort"><span class="settings-icon" data-settings-icon="network" aria-hidden="true"></span>更改端口</button>
+                </div>
+                <div class="about-toggles about-desktop-only">
+                  <button id="aboutOpenBrowser" type="button" class="settings-switch-row settings-switch-button sync-toggle about-toggle" role="switch" aria-checked="false"><span><b>启动时打开浏览器</b><small>双击程序启动后自动打开首页</small></span><i aria-hidden="true"></i></button>
+                  <button id="aboutAutostart" type="button" class="settings-switch-row settings-switch-button sync-toggle about-toggle" role="switch" aria-checked="false" hidden><span><b>开机自动启动</b><small>登录 Windows 后在后台运行，不打开浏览器</small></span><i aria-hidden="true"></i></button>
+                </div>
+                <div class="sync-actions">
+                  <button type="button" class="btn btn-outline" data-open-path="logs"><span class="settings-icon" data-settings-icon="folder" aria-hidden="true"></span>打开日志目录</button>
+                  <button type="button" class="btn btn-outline" data-open-path="data"><span class="settings-icon" data-settings-icon="database" aria-hidden="true"></span>打开数据目录</button>
+                  <button type="button" class="btn btn-outline settings-danger about-desktop-only" id="aboutShutdown"><span class="settings-icon" data-settings-icon="power" aria-hidden="true"></span>退出服务</button>
+                </div>
+                <p class="sync-footnote" id="aboutDesktopFootnote" hidden></p>
+              </div>
+              <p id="aboutRemoteNote" class="sync-remote-note" hidden><span class="settings-icon" data-settings-icon="lock" aria-hidden="true"></span>安装更新和服务管理只能在运行服务的电脑上操作。</p>
+            </div>
+          </section>
         </main>
       </div>
     </div>
@@ -274,5 +363,7 @@
 <script src="/static/js/settings.js?t={{ randomArg }}"></script>
 <script>renderShell('settings'); initSettingsPage();</script>
 <script src="/static/js/sync-settings.js?t={{ randomArg }}"></script>
+<script src="/static/js/lan-qr.js?t={{ randomArg }}"></script>
+<script src="/static/js/settings-about.js?t={{ randomArg }}"></script>
 </body>
 </html>

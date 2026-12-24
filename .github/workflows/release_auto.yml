@@ -16,6 +16,8 @@ jobs:
     permissions:
       contents: write
       id-token: write
+    outputs:
+      tag: ${{ steps.tb.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,12 +35,13 @@ jobs:
           python .github/release.py "$commit_message"
 
       - name: Create Release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: ${{ steps.tb.outputs.tag }}
           body_path: release_body.txt
+          draft: true
 
       - name: Build
         run: |
@@ -49,3 +52,29 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           skip-existing: true
+
+  build:
+    if: startsWith(github.event.head_commit.message, 'v')
+    uses: ./.github/workflows/build_packages.yml
+
+  attach:
+    needs: [release, build]
+    if: startsWith(github.event.head_commit.message, 'v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download built packages
+        uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: dist
+
+      - name: Attach standalone packages and publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ needs.release.outputs.tag }}
+          files: dist/*
+          draft: false

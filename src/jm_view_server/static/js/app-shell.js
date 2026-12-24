@@ -22,6 +22,8 @@ function renderShell(active) {
   const settingsNav = { key: 'settings', label: '设置', icon: 'settings', href: '/settings' };
   const mobileNav = primaryNav.concat([settingsNav]);
   const renderNavIcon = n => (n.svg ? n.svg : icon(n.icon));
+  // 设置项图标外包一层，承载“有新版本”小圆点；用 <i> 而非 <span>，折叠侧栏隐藏文字时圆点仍可见。
+  const renderSettingsIcon = n => `<i class="nav-ico">${renderNavIcon(n)}<em class="update-dot" aria-hidden="true"></em></i>`;
   const authAttr = document.documentElement.getAttribute('data-auth-enabled') ||
     (document.body && document.body.getAttribute('data-auth-enabled'));
   const showLogout = authAttr !== '0' && authAttr !== 'false';
@@ -43,7 +45,7 @@ function renderShell(active) {
           <span class="sidebar-theme-title"><span class="sidebar-theme-ico" aria-hidden="true">${icon('moon')}</span><span class="sidebar-theme-label">深色模式</span></span>
           <button type="button" class="theme-toggle" role="switch" aria-checked="false" aria-label="切换深色模式" onclick="toggleTheme(this)"><span class="knob"></span></button>
         </div>
-        <a href="${settingsNav.href}" class="nav-item ${active==='settings'?'active':''}" title="${settingsNav.label}" aria-label="${settingsNav.label}">${renderNavIcon(settingsNav)}<span>${settingsNav.label}</span></a>
+        <a href="${settingsNav.href}" class="nav-item ${active==='settings'?'active':''}" data-nav-key="settings" title="${settingsNav.label}" aria-label="${settingsNav.label}">${renderSettingsIcon(settingsNav)}<span>${settingsNav.label}</span></a>
         ${showLogout ? `<a href="/logout" class="nav-item nav-item-danger" title="退出登录" aria-label="退出登录">${icon('logout')}<span>退出登录</span></a>` : ''}
       </div>
       <div class="sidebar-resizer" id="sidebarResizer" title="拖拽调整宽度，拖到最窄自动折叠"></div>`;
@@ -51,7 +53,7 @@ function renderShell(active) {
   initSidebarResize();
   const mbar = document.querySelector('.mobile-bar');
   if (mbar) {
-    mbar.innerHTML = mobileNav.map(n => `<a href="${n.href}" class="${n.key===active?'active':''}"${n.key==='upload'?' data-jmv-upload-link':''}>${renderNavIcon(n)}<span>${n.label.replace('局域网','')}</span></a>`).join('');
+    mbar.innerHTML = mobileNav.map(n => `<a href="${n.href}" class="${n.key===active?'active':''}"${n.key==='upload'?' data-jmv-upload-link':''}${n.key==='settings'?' data-nav-key="settings"':''}>${n.key==='settings'?renderSettingsIcon(n):renderNavIcon(n)}<span>${n.label.replace('局域网','')}</span></a>`).join('');
   }
   // 主题开关初始图标与无障碍状态
   if (window.syncThemeToggleControls) {
@@ -63,8 +65,7 @@ function renderShell(active) {
   // 动态拉取后端版本号及鉴权状态
   if (!/^\/login\/?$/.test(window.location.pathname || '')) {
     fetch('/api/info').then(r => (r.ok ? r.json() : null)).then(data => {
-      const badge = document.getElementById('app-version-badge');
-      if (badge && data && data.version) badge.textContent = `本地看本 · v${data.version}`;
+      applyUpdateHint(data);
       if (data && data.auth_enabled === false) {
         document.querySelectorAll('.sidebar-foot a[href="/logout"]').forEach(el => el.remove());
       }
@@ -73,6 +74,33 @@ function renderShell(active) {
   if (active === 'files' && window.location.pathname === '/') setTimeout(function() { showJmvOnboarding(false); }, 450);
 }
 window.renderShell = renderShell;
+
+/* 有新版本时：版本徽标显示“当前 → 最新”，设置入口图标挂一个品牌色小圆点；无更新时恢复当前版本并清除 title。
+   不弹窗、不 toast。数据来自 /api/info 的缓存字段 update（服务端不在请求路径上联网）。 */
+var _cachedAppVersion = '';
+function applyUpdateHint(data) {
+  if (data && data.version) _cachedAppVersion = String(data.version);
+  const version = (data && data.version) || _cachedAppVersion;
+  const update = data && data.update;
+  const available = !!(update && update.available && update.latest && version);
+  const badge = document.getElementById('app-version-badge');
+  if (badge) {
+    if (available) {
+      badge.textContent = `本地看本 · v${version} → v${update.latest}`;
+      badge.title = `有新版本 v${update.latest}，可在设置 · 关于与更新中查看`;
+    } else {
+      badge.textContent = version ? `本地看本 · v${version}` : '本地看本';
+      badge.removeAttribute('title');
+    }
+  }
+  document.querySelectorAll('[data-nav-key="settings"]').forEach(el => {
+    el.classList.toggle('has-update', available);
+    const label = available ? `设置（有新版本 v${update.latest}）` : '设置';
+    el.setAttribute('title', label);
+    el.setAttribute('aria-label', label);
+  });
+}
+window.applyUpdateHint = applyUpdateHint;
 
 /* 侧栏拖拽改宽度：拖动时平滑跟随指针（含折叠态往右拖也能顺滑展开），
    只在“松手时”判定——最终宽度小于阈值才锁进折叠，否则保持该宽度。

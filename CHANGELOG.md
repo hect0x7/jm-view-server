@@ -2,6 +2,29 @@
 
 本文件记录 `jm-view-server` 的重要版本变化。格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [v0.4.0] - 2026-12-24
+
+### Added
+
+- 新增免装 Python 的独立打包分发与自动化构建流水线：
+  - 提供 Windows x64 安装包（Inno Setup 6 按用户安装、免 UAC、可选桌面快捷方式/文件夹右键菜单「用 jm-view-server 打开」/用户 PATH）、Windows x64 便携版 ZIP、macOS arm64 与 Linux x64 压缩包，并随 Release 附带 `SHA256SUMS.txt` 校验文件。
+  - Windows 安装包与便携版内置双入口（`jm-view-server.exe` 无黑窗桌面启动器 + `jms.exe` 命令行工具）共享同一运行时目录。
+- 新增 Windows 桌面运行时与原生系统托盘：
+  - 基于纯 `ctypes` 实现系统托盘常驻、双击打开浏览器、右键菜单（打开浏览器、复制局域网地址、更换漫画文件夹、开机自启、检查更新、打开日志目录、退出）及资源管理器重启后图标自动重注册。
+  - 新增桌面单实例保护：重复启动或通过文件夹右键菜单打开新目录时自动复用已有服务实例并切换共享目录。
+  - 新增桌面配置持久化（`~/.jm_view_server/desktop.json`，含持久化 `secret_key`）与滚动日志文件（`~/.jm_view_server/logs/jm-view-server.log`）。
+- 新增应用内与命令行自动更新能力：
+  - 支持基于 GitHub Releases（独立版）与 PyPI（pip 版）的后台检查与 24 小时 ETag 缓存，提供「启动时自动检查更新」开关与可选自定义 HTTPS 更新源/镜像地址配置，以及下载域名白名单、体积与 `SHA256SUMS.txt` 完整校验。
+  - 仅由用户主动触发更新：Windows 安装版支持静默安装并自动重启，便携版及 macOS/Linux 独立版通过新版助手等待退出后原子替换并支持失败回滚，pip 版提供一键复制升级命令；同步提供 `jms update [--check|-y]` 命令行入口。
+- 新增离线局域网访问二维码：
+  - 内置零依赖 QR 码生成器并提供 `/api/lan_qr.svg`（仅编码本机局域网地址），点击文件浏览页顶栏地址胶囊或移动端更多菜单「手机扫码访问」即可弹出扫码浮窗；UTF-8 终端启动时自动打印终端二维码。
+- 设置页新增「关于与更新（`#about`）」区块与侧栏轻量更新圆点提示，支持查看版本与运行模式、检查并应用更新、扫码连接以及本机回环限定的共享目录/端口/开机自启/日志目录与退出服务管理。
+
+### Changed
+
+- 冻结桌面模式默认监听 `8080` 端口（端口被占用时自动顺延尝试 `8081-8099`），冻结模式下自动禁用 Werkzeug 重载器与模板自动重载，CLI 与 pip 模式保持原有默认参数兼容。
+- 适配冻结环境下的 Windows 视频缩略图子进程调用与 HTTPS CA 证书加载，顶栏地址与扫码链接按当前页面协议（HTTP/HTTPS）动态拼接。
+
 ## [v0.3.16] - 2026-12-23
 
 ### Added

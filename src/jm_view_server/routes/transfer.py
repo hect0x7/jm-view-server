@@ -3,6 +3,8 @@ import threading
 from flask import abort, Response, stream_with_context
 from flask import jsonify, redirect, render_template, request
 
+from .files import is_protected_data_path
+
 
 class TransferRoutesMixin:
     def upload(self):
@@ -11,6 +13,15 @@ class TransferRoutesMixin:
         """
         if self.verify():
             if request.method == "POST":
+                requested_path = request.form.get('path', '')
+                target_dir = os.path.abspath(requested_path or self.file_manager.get_current_path())
+                if ((requested_path and is_protected_data_path(requested_path)) or
+                        is_protected_data_path(target_dir)):
+                    return jsonify({
+                        'status': 'error',
+                        'message': '禁止上传到应用内部数据目录',
+                    }), 403
+
                 # 同一个 multipart 字段可重复出现，兼容原有单文件客户端。
                 upload_files = [
                     upload_file for upload_file in request.files.getlist('file')
@@ -36,8 +47,6 @@ class TransferRoutesMixin:
                         'message': '所选文件处理后存在重名，请分别上传'
                     }), 400
 
-                requested_path = request.form.get('path', '')
-                target_dir = os.path.abspath(requested_path or self.file_manager.get_current_path())
                 if not os.path.isdir(target_dir):
                     return jsonify({
                         'status': 'error',
@@ -45,6 +54,11 @@ class TransferRoutesMixin:
                     }), 404
                 target_paths = [os.path.join(target_dir, safe_name)
                                 for safe_name in safe_names]
+                if any(is_protected_data_path(tp) for tp in target_paths):
+                    return jsonify({
+                        'status': 'error',
+                        'message': '禁止上传到应用内部数据目录',
+                    }), 403
                 for upload_file, target_path in zip(upload_files, target_paths):
                     upload_file.save(target_path)
 
@@ -65,6 +79,9 @@ class TransferRoutesMixin:
             device_isMobile = self.mobile_check()
             requested_path = request.args.get('path', '')
             upload_target = os.path.abspath(requested_path or self.file_manager.get_current_path())
+            if ((requested_path and is_protected_data_path(requested_path)) or
+                    is_protected_data_path(upload_target)):
+                return abort(403)
             if not os.path.isdir(upload_target):
                 return render_template(
                     self.url_format(device_isMobile, "download_error.html"),
@@ -150,6 +167,8 @@ class TransferRoutesMixin:
         if not sys.platform.startswith('win') and not directory.startswith('/'):
             directory = '/' + directory
         path = os.path.normpath(os.path.abspath(directory))
+        if is_protected_data_path(directory) or is_protected_data_path(path):
+            return jsonify({'error': '禁止打开应用内部数据目录'}), 403
         # 路径不存在（如已被删/移动）时给出明确错误，前端可提示而非静默失败
         if not os.path.exists(path):
             return jsonify({'error': '目标不存在，可能已被移动或删除'}), 404

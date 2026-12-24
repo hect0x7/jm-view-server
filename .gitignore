@@ -4,7 +4,12 @@
 **/__pycache__
 /test-dic-root
 /.venv
+/.venv-build
 /.pytest_cache
+/build
+/dist
+*.spec
+!packaging/pyinstaller/jm-view-server.spec
 .superpowers/
 .trellis
 .agents

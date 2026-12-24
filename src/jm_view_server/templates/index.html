@@ -47,6 +47,7 @@
     <link rel="stylesheet" href="/static/css/favorites-export.css?t={{ randomArg }}">
     <link rel="stylesheet" href="/static/css/discovery.css?t={{ randomArg }}">
     <link rel="stylesheet" href="/static/css/blindbox.css?t={{ randomArg }}">
+    <link rel="stylesheet" href="/static/css/lan-qr.css?t={{ randomArg }}">
     <!-- 首页脚本并行下载、按声明顺序在 DOM 解析完成后执行；避免移动网络下
          多个阻塞脚本串行放大延迟，并确保页面初始化优先于视口外缩略图。 -->
     <script defer src="/static/js/app.js?t={{ randomArg }}"></script>
@@ -55,6 +56,7 @@
     <script defer src="/static/js/index.js?t={{ randomArg }}"></script>
     <script defer src="/static/js/column-view.js?t={{ randomArg }}"></script>
     <script defer src="/static/js/common.js?t={{ randomArg }}"></script>
+    <script defer src="/static/js/lan-qr.js?t={{ randomArg }}"></script>
     <script defer src="/static/js/index-page.js?t={{ randomArg }}"></script>
     <script defer src="/static/js/favorites-export.js?t={{ randomArg }}"></script>
     <script defer src="/static/js/discovery.js?t={{ randomArg }}"></script>
@@ -145,7 +147,11 @@
                             <span class="mobile-tools-item-ico" id="mobileMenuThemeIco" aria-hidden="true"></span>
                             <span id="mobileMenuThemeLabel">切换浅色模式</span>
                         </button>
-                        <button type="button" class="mobile-tools-item" onclick="copyAddr('http://{{ data.lan_ip }}:{{ data.port }}')">
+                        <button type="button" class="mobile-tools-item" id="mobileLanQrBtn" data-addr="{{ data.lan_ip }}:{{ data.port }}" aria-haspopup="dialog">
+                            <span class="mobile-tools-item-ico" id="mobileLanQrIco" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17.5 21H21v-3.5"/></svg></span>
+                            <span>手机扫码访问</span>
+                        </button>
+                        <button type="button" class="mobile-tools-item" data-addr="{{ data.lan_ip }}:{{ data.port }}" onclick="copyAddr(window.location.protocol + '//' + this.getAttribute('data-addr'))">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
                             <span>复制访问地址</span>
                             <span class="mobile-tools-meta">{{ data.lan_ip }}:{{ data.port }}</span>
@@ -155,11 +161,11 @@
             </div>
             <!-- 移动端快捷深浅主题切换（桌面及首页移动端均隐藏，由对应入口承接） -->
             <button type="button" class="mobile-theme-toggle theme-toggle" id="mobileThemeToggle" role="switch" aria-checked="false" aria-label="切换深色模式" title="切换深色模式" onclick="toggleTheme(this)"><span class="knob" aria-hidden="true"></span></button>
-            <!-- 可复制地址 pill -->
-            <button type="button" class="addr-pill" onclick="copyAddr('http://{{ data.lan_ip }}:{{ data.port }}')" title="点击复制服务器地址" aria-label="复制局域网访问地址 http://{{ data.lan_ip }}:{{ data.port }}">
+            <!-- 局域网地址 pill：点击弹出二维码浮层（手机扫码 + 复制地址），协议跟随当前页面 -->
+            <button type="button" class="addr-pill" id="addrPill" data-addr="{{ data.lan_ip }}:{{ data.port }}" aria-haspopup="dialog" aria-expanded="false" aria-controls="lanQrPopover" title="手机扫码访问 / 复制地址" aria-label="手机扫码访问，局域网地址 {{ data.lan_ip }}:{{ data.port }}">
                 <span class="dot" id="netIco"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="16" y="16" width="6" height="6" rx="1"/><path d="M12 8v4M5 16v-2a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v2"/></svg></span>
                 <span id="addrText">{{ data.lan_ip }}:{{ data.port }}</span>
-                <span id="copyIco" class="addr-copy-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></span>
+                <span id="addrQrIco" class="addr-copy-ico addr-qr-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><path d="M14 14h3v3M21 14v.01M14 21h.01M17.5 21H21v-3.5"/></svg></span>
             </button>
         </div>
 

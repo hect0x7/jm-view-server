@@ -68,7 +68,31 @@ function ensureIcon(id, name, fallbackSvg) {
     if (markup) el.innerHTML = markup;
 }
 ensureIcon('netIco', 'network');
-ensureIcon('copyIco', 'copy');
+ensureIcon('addrQrIco', 'qrcode');
+ensureIcon('mobileLanQrIco', 'qrcode');
+
+// 顶栏地址胶囊 / 移动端菜单「手机扫码访问」：打开局域网二维码浮层（static/js/lan-qr.js）
+(function bindLanQr() {
+    var pill = document.getElementById('addrPill');
+    var mobileBtn = document.getElementById('mobileLanQrBtn');
+    function schemeUrl(el) { return window.location.protocol + '//' + (el.getAttribute('data-addr') || window.location.host); }
+    if (pill) {
+        pill.addEventListener('click', function () {
+            if (window.JmvLanQr) window.JmvLanQr.toggle(pill);
+            else copyAddr(schemeUrl(pill));
+        });
+    }
+    if (mobileBtn) {
+        mobileBtn.addEventListener('click', function () {
+            closeMobileToolsPanel(false);
+            if (window.JmvLanQr) {
+                window.JmvLanQr.open(null, { sheet: true, addr: mobileBtn.getAttribute('data-addr'), opener: document.getElementById('mobileToolsBtn') });
+            } else {
+                copyAddr(schemeUrl(mobileBtn));
+            }
+        });
+    }
+})();
 ensureIcon('backIco', 'arrowUp');
 ensureIcon('openCurIco', 'folderOpen');
 ensureIcon('homeIco', 'home');

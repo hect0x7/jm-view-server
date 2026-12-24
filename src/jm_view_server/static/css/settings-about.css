@@ -1,0 +1,149 @@
+/* ============================================================
+   设置 · 关于与更新（#about）
+   沿用 sync-settings.css 的面板/徽标/状态条语言，配色全部来自主题变量。
+   ============================================================ */
+#about { container-type: inline-size; }
+.about-grid { display: grid; gap: 14px; font-size: 14px; align-items: start; }
+.about-grid [hidden] { display: none !important; }
+#about .sync-panel-icon { width: 36px; height: 36px; padding: 9px; flex: 0 0 36px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); }
+@container (min-width: 720px) {
+  .about-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); }
+  #aboutUpdatePanel, #aboutDesktopPanel, #aboutRemoteNote { grid-column: 1 / -1; }
+}
+
+/* 版本对比：当前 → 最新 + 操作按钮 */
+.about-version-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 2px 0 10px; }
+.about-ver-pill { display: inline-flex; align-items: baseline; gap: 6px; min-height: 34px; padding: 5px 12px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--bg-sunken); }
+.about-ver-pill span { color: var(--text-secondary); font-size: 12px; }
+.about-ver-pill b { color: var(--text); font-family: var(--font-mono); font-size: 14px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.about-ver-pill.is-new { border-color: var(--brand-ring); background: var(--brand-soft); }
+.about-ver-pill.is-new b, .about-ver-pill.is-new span { color: var(--brand); }
+.about-ver-arrow { display: inline-flex; color: var(--text-muted); }
+.about-version-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.about-version-actions .btn { min-height: 38px; gap: 6px; }
+
+/* 元信息小标签：发布日期 / 安装包大小 / SHA-256 / 上次检查 */
+.about-meta { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.about-meta li { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-secondary); font-size: 11.5px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+.about-meta li.is-verified { border-color: color-mix(in srgb, var(--success) 40%, var(--border)); background: color-mix(in srgb, var(--success) 10%, transparent); color: color-mix(in srgb, var(--success) 75%, var(--text)); }
+.about-meta .settings-icon { width: 12px; height: 12px; flex-basis: 12px; }
+
+/* 更新日志卡片（安全渲染的 Markdown 子集） */
+.about-changelog { position: relative; margin: 0 0 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-elevated); }
+.about-changelog.is-quiet { background: var(--bg-sunken); }
+.about-changelog-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.about-changelog-head h4 { margin: 0; color: var(--text); font-size: 13.5px; font-weight: 650; }
+.about-changelog-date { color: var(--text-muted); font-size: 11.5px; white-space: nowrap; }
+.about-changelog-body { color: var(--text-secondary); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.about-changelog.is-collapsed .about-changelog-body {
+  max-height: 13.6em; overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, black 62%, transparent);
+  mask-image: linear-gradient(to bottom, black 62%, transparent);
+}
+.about-changelog-toggle { margin-top: 6px; padding: 4px 0; border: 0; background: none; color: var(--brand); font-size: 12.5px; font-weight: 550; cursor: pointer; }
+.about-changelog-toggle:hover { text-decoration: underline; }
+.about-changelog-toggle:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-ring); border-radius: var(--r-sm); }
+.about-cl-h2, .about-cl-h3 { margin: 10px 0 4px; color: var(--text); line-height: 1.5; }
+.about-cl-h2 { font-size: 13.5px; font-weight: 650; }
+.about-cl-h3 { font-size: 12.5px; font-weight: 600; color: var(--text-secondary); text-transform: none; }
+.about-changelog-body > :first-child { margin-top: 0; }
+.about-cl-list { margin: 2px 0 6px; padding: 0; list-style: none; }
+.about-cl-list li { position: relative; padding-left: 16px; }
+.about-cl-list li::before { content: ''; position: absolute; left: 4px; top: .72em; width: 5px; height: 5px; border-radius: 50%; background: var(--brand); opacity: .7; }
+.about-cl-list li.is-nested { margin-left: 16px; }
+.about-cl-list li.is-nested::before { background: transparent; box-shadow: inset 0 0 0 1.2px var(--text-muted); }
+.about-cl-p { margin: 2px 0 6px; }
+.about-cl-pre { margin: 4px 0 8px; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font: 12px/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.about-changelog-body code { padding: 1px 5px; border-radius: 5px; background: var(--bg-sunken); color: var(--text); font-family: var(--font-mono); font-size: .92em; }
+.about-changelog.is-quiet .about-changelog-body code { background: var(--bg-elevated); }
+.about-changelog-body strong { color: var(--text); font-weight: 650; }
+.about-changelog-body a { color: var(--brand); text-decoration: none; }
+.about-changelog-body a:hover { text-decoration: underline; }
+
+/* 发布页面 / 安装包链接行 */
+.about-links { display: grid; gap: 6px; margin: 0 0 4px; }
+.about-link-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
+.about-link-label { min-width: 4.5em; color: var(--text-secondary); font-size: 12px; }
+.about-link-url { min-width: 0; padding: 5px 8px; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font-family: var(--font-mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: all; }
+.about-icon-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border); border-radius: var(--r-sm); background: var(--bg-elevated); color: var(--text-secondary); cursor: pointer; transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
+.about-icon-btn:hover { border-color: var(--brand); color: var(--brand); }
+.about-icon-btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-ring); }
+.about-icon-btn.is-copied { border-color: var(--success); color: var(--success); }
+.about-icon-btn svg, .about-icon-btn .settings-icon { width: 15px; height: 15px; flex-basis: 15px; }
+
+/* 更新设置：更新源 */
+.about-field { display: grid; gap: 6px; margin: 12px 0 0; }
+.about-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.about-field-label { color: var(--text-secondary); font-size: 12px; font-weight: 500; }
+.about-feed-url { white-space: normal; overflow-wrap: anywhere; }
+.about-feed-editor { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
+.about-feed-editor summary { color: var(--text); font-size: 13px; font-weight: 550; cursor: pointer; }
+.about-feed-editor summary:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--brand-ring); border-radius: var(--r-sm); }
+.about-feed-editor[open] summary { margin-bottom: 10px; }
+.about-feed-editor .about-field-label { display: block; margin-bottom: 6px; }
+.about-feed-input { width: 100%; box-sizing: border-box; font-family: var(--font-mono); font-size: 12.5px; }
+.about-feed-help { margin: 8px 0 10px; }
+#aboutFeedHint.is-error, #aboutDesktopFootnote.is-error { color: var(--danger); }
+#aboutSourcePanel .about-toggle { margin-top: 0; }
+
+/* 事实列表：当前版本 / 最新版本 / 上次检查 */
+.about-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0 0 4px; }
+.about-facts > div { min-width: 0; padding: 8px 10px; border-radius: 10px; background: var(--bg-sunken); }
+.about-facts dt { margin: 0 0 2px; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+.about-facts dd { margin: 0; color: var(--text); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.5; overflow-wrap: anywhere; }
+.about-facts-stack { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr); }
+.about-path { font-family: var(--font-mono); font-weight: 500 !important; font-size: 12.5px !important; }
+
+/* 状态条颜色（与同步面板一致的语义） */
+#aboutUpdatePanel .sync-status-box { margin: 12px 0; }
+.about-status-text { font-size: 13px; font-weight: 500; line-height: 1.6; overflow-wrap: anywhere; }
+#aboutUpdatePanel[data-status="success"] .sync-status-dot { background: var(--success); }
+#aboutUpdatePanel[data-status="warning"] .sync-status-dot { background: var(--warning); }
+#aboutUpdatePanel[data-status="available"] .sync-status-dot { background: var(--brand); }
+#aboutUpdatePanel[data-status="syncing"] .sync-status-dot { background: var(--brand); animation: syncPulse 1.2s ease-in-out infinite; }
+
+/* 下载 / 安装进度 */
+.about-progress { display: flex; align-items: center; gap: 10px; margin: -4px 0 12px; }
+.about-progress-track { position: relative; flex: 1; height: 6px; overflow: hidden; border-radius: var(--r-pill); background: var(--bg-sunken); box-shadow: inset 0 0 0 1px var(--border); }
+.about-progress-bar { width: 0; height: 100%; border-radius: inherit; background: var(--brand); transition: width var(--dur-base) var(--ease-out); }
+.about-progress.is-indeterminate .about-progress-bar { position: absolute; left: 0; width: 35%; animation: aboutIndeterminate 1.3s ease-in-out infinite; }
+.about-progress-text { min-width: 4.5em; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+@keyframes aboutIndeterminate { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
+
+/* pip 升级命令 */
+.about-pip { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.about-pip code { flex: 1; min-width: 0; padding: 8px 10px; border-radius: var(--r-sm); background: var(--bg-sunken); color: var(--text); font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; user-select: all; }
+.about-pip .btn { flex-shrink: 0; min-height: 40px; }
+
+.about-panel .sync-actions .btn { gap: 6px; }
+#about .about-toggle { min-height: 52px; margin-top: 12px; padding: 10px 0; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+#about .about-toggle > span { min-width: 0; }
+#about .about-toggle small { font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
+#about .about-toggles { margin: 4px 0 12px; }
+#about .about-toggles .about-toggle { margin-top: 0; }
+#about .about-toggles .about-toggle + .about-toggle { border-top: 0; padding-top: 10px; margin-top: 0; }
+#about .about-toggle:disabled { opacity: .65; cursor: wait; }
+#aboutDesktopPanel .about-facts { margin-bottom: 12px; }
+#aboutDesktopPanel .sync-actions + .sync-actions { margin-top: 8px; }
+
+/* 手机扫码卡片：二维码底板居中 */
+.about-qr-mount { display: grid; justify-items: center; padding: 4px 0 2px; }
+.about-qr-mount .lan-qr-plate { width: 188px; }
+
+@media (max-width: 640px) {
+  .about-version-actions { width: 100%; margin-left: 0; }
+  .about-version-actions .btn { flex: 1; min-height: 44px; justify-content: center; }
+  .about-link-row { grid-template-columns: minmax(0, 1fr) auto auto; }
+  .about-link-label { grid-column: 1 / -1; }
+  .about-icon-btn { width: 40px; height: 40px; }
+  .about-facts { grid-template-columns: 1fr 1fr; }
+  .about-facts > div:last-child { grid-column: 1 / -1; }
+  .about-facts-stack { grid-template-columns: 1fr 1fr; }
+  .about-facts-stack > div:first-child { grid-column: 1 / -1; }
+  .about-facts-stack > div:last-child { grid-column: auto; }
+  .about-pip { flex-direction: column; align-items: stretch; }
+  .about-pip .btn { width: 100%; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .about-progress-bar, #aboutUpdatePanel .sync-status-dot { transition: none !important; animation: none !important; }
+}

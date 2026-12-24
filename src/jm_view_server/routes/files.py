@@ -9,6 +9,48 @@ from ..driver import get_lan_ip
 from ..metadata import attach_episode_local_paths
 
 
+def _win_strip_trailing_dots_spaces(path_str: str) -> str:
+    drive, tail = os.path.splitdrive(path_str)
+    parts = [seg.rstrip(' .') or seg for seg in tail.replace('/', '\\').split('\\')]
+    return drive + '\\'.join(parts)
+
+
+def is_protected_data_path(path_str) -> bool:
+    """判断路径是否指向应用内部数据目录（``runtime.data_home()``）或其子路径。
+
+    阻断局域网或未授权文件接口读/写/上传/删除 ``desktop.json``、``instance.json``、
+    ``update_settings.json``、``update_cache.json`` 与 ``updates/`` 等信任状态文件。
+    """
+    if not isinstance(path_str, str) or not path_str.strip() or '\x00' in path_str:
+        return False
+    data_env = os.environ.get('JMV_DATA_HOME', '').strip()
+    data_dir = os.path.expanduser(data_env) if data_env else os.path.join(os.path.expanduser('~'), '.jm_view_server')
+    data_abs = os.path.abspath(data_dir)
+    data_roots = {
+        os.path.normcase(data_abs),
+        os.path.normcase(os.path.realpath(data_abs)),
+    }
+    raw_variants = [path_str, os.path.expanduser(path_str)]
+    if os.name == 'nt':
+        raw_variants.append(_win_strip_trailing_dots_spaces(path_str))
+    candidates = set()
+    for item in raw_variants:
+        abs_item = os.path.abspath(item)
+        candidates.add(os.path.normcase(abs_item))
+        candidates.add(os.path.normcase(os.path.realpath(abs_item)))
+    for root in data_roots:
+        for cand in candidates:
+            try:
+                if os.path.commonpath([root, cand]) == root:
+                    return True
+            except ValueError:
+                continue
+    return False
+
+
+_DATA_DIR_DENIED = 'Permission denied: Cannot access internal application data directory.'
+
+
 class FileRoutesMixin:
     def spa_view(self):
         """
@@ -21,8 +63,12 @@ class FileRoutesMixin:
         path = request.args.get('path', None)
         if path is None:
             path = self.file_manager.default_path
+        if is_protected_data_path(path):
+            return abort(403)
 
         path = os.path.abspath(path)
+        if is_protected_data_path(path):
+            return abort(403)
         path = common.fix_filepath(path)
 
         if common.file_not_exists(path):
@@ -50,7 +96,11 @@ class FileRoutesMixin:
             return abort(403)
 
         path = request.args.get('path', self.file_manager.default_path)
+        if is_protected_data_path(path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         path = os.path.abspath(path)
+        if is_protected_data_path(path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         path = common.fix_filepath(path)
 
         if common.file_not_exists(path):
@@ -84,8 +134,12 @@ class FileRoutesMixin:
         path = request.args.get('path', None)
         if not path:
             return jsonify({'error': 'Path required'}), 400
+        if is_protected_data_path(path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
 
         path = os.path.abspath(path)
+        if is_protected_data_path(path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         if common.file_not_exists(path):
             return jsonify({'error': 'Path not found'}), 404
 
@@ -106,6 +160,8 @@ class FileRoutesMixin:
         path = request.args.get('path', None)
         if not path:
            return jsonify({'error': 'Path required'}), 400
+        if is_protected_data_path(path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
 
         return self.open_directory(path) or jsonify({'status': 'ok'})
 
@@ -129,6 +185,10 @@ class FileRoutesMixin:
         default_root_norm = os.path.normcase(os.path.realpath(os.path.abspath(self.file_manager.default_path)))
         if path_norm == default_root_norm:
             return None, ('Permission denied: Cannot operate on default shared root folder.', 403)
+
+        # 2.5 绝对禁止触碰应用内部数据目录（~/.jm_view_server / JMV_DATA_HOME）
+        if is_protected_data_path(path) or is_protected_data_path(path_abs):
+            return None, (_DATA_DIR_DENIED, 403)
 
         # 3. 绝对防线，严禁触碰任何 Windows 关键系统盘敏感目录
         system_roots = [
@@ -214,8 +274,12 @@ class FileRoutesMixin:
         path = request.args.get('path', None)
         if not path:
             return jsonify({'error': 'Path required'}), 400
+        if is_protected_data_path(path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
 
         path_abs = os.path.realpath(os.path.abspath(path))
+        if is_protected_data_path(path_abs):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         if common.file_not_exists(path_abs) or not os.path.isdir(path_abs):
             return jsonify({'error': 'Directory not found'}), 404
 
@@ -320,6 +384,8 @@ class FileRoutesMixin:
             return jsonify({'error': 'Path not found'}), 404
 
         dst = os.path.join(os.path.dirname(path_abs), new_name)
+        if is_protected_data_path(dst):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         if os.path.exists(dst):
             return jsonify({'error': 'Target name already exists'}), 409
         try:
@@ -340,11 +406,17 @@ class FileRoutesMixin:
         if not self._valid_name(name):
             return jsonify({'error': 'Invalid name'}), 400
 
+        if is_protected_data_path(parent):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         parent_abs = os.path.realpath(os.path.abspath(parent))
+        if is_protected_data_path(parent_abs):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         if not os.path.isdir(parent_abs):
             return jsonify({'error': 'Parent directory not found'}), 404
 
         target = os.path.join(parent_abs, name)
+        if is_protected_data_path(target):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         if os.path.exists(target):
             return jsonify({'error': 'Directory already exists'}), 409
         try:
@@ -366,7 +438,12 @@ class FileRoutesMixin:
         src_abs, err = self._guard_dangerous_path(src)
         if err:
             return jsonify({'error': err[0]}), err[1]
+        if is_protected_data_path(dst_dir):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         dst_dir_abs = os.path.realpath(os.path.abspath(dst_dir))
+        dst_target = os.path.join(dst_dir_abs, os.path.basename(src_abs))
+        if is_protected_data_path(dst_dir_abs) or is_protected_data_path(dst_target):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
         if not os.path.exists(src_abs):
             return jsonify({'error': 'Source not found'}), 404
         if not os.path.isdir(dst_dir_abs):
@@ -400,6 +477,8 @@ class FileRoutesMixin:
             pass
         if paths is None:
             paths = [line.strip() for line in raw.splitlines() if line.strip()]
+        if any(is_protected_data_path(p) for p in paths):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
 
         succeeded, failed = [], []
         for p in paths:

@@ -18,13 +18,26 @@ def is_video_file(path):
     return os.path.splitext(path)[1].lower() in VIDEO_EXTENSIONS
 
 
+def _thumbnail_argv():
+    """视频缩略图子进程命令行。
+
+    冻结版中 sys.executable 是 jms.exe / jm-view-server.exe 而不是 Python，
+    必须走统一的 ``--jmv-internal thumb`` 分发；源码/pip 模式直接以脚本运行本文件，
+    避免导入整个 Flask 应用的启动开销。
+    """
+    from . import runtime
+    if runtime.is_frozen():
+        return runtime.internal_argv('thumb')
+    return [sys.executable, '-B', os.path.abspath(__file__)]
+
+
 def extract_thumbnail(path, width, height, timeout=6):
     """A hung third-party codec is killed after the bounded extraction timeout."""
     if os.name != 'nt' or not is_video_file(path):
         return None
     try:
         result = subprocess.run(
-            [sys.executable, '-B', os.path.abspath(__file__)],
+            _thumbnail_argv(),
             input=json.dumps([path, width, height]).encode('utf-8'),
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             timeout=timeout, creationflags=subprocess.CREATE_NO_WINDOW,
@@ -137,16 +150,33 @@ def _shell_thumbnail(path, width, height):
         ole.CoUninitialize()
 
 
-if __name__ == '__main__':
+def _std_stream(index, mode):
+    """取标准流的二进制对象；窗口化 exe 中 sys.stdin/stdout 为 None，
+    但父进程传入的管道句柄仍由 CRT 映射到文件描述符 0/1。"""
+    stream = (sys.stdin, sys.stdout)[index]
+    if stream is not None:
+        return stream.buffer
+    return os.fdopen(index, mode, closefd=False)
+
+
+def _cli_main():
+    """子进程入口：stdin 读 JSON [path, width, height]，stdout 写 PNG；成功返回 0。"""
     try:
-        path, width, height = json.loads(sys.stdin.buffer.read(65536))
+        path, width, height = json.loads(_std_stream(0, 'rb').read(65536))
         if os.name != 'nt' or not is_video_file(path):
-            raise ValueError('Unsupported thumbnail')
+            return 1
         data = _shell_thumbnail(os.path.abspath(path),
                                 max(1, min(512, int(width))),
                                 max(1, min(512, int(height))))
         if not data:
-            sys.exit(1)
-        sys.stdout.buffer.write(data)
+            return 1
+        out = _std_stream(1, 'wb')
+        out.write(data)
+        out.flush()
+        return 0
     except Exception:
-        sys.exit(1)
+        return 1
+
+
+if __name__ == '__main__':
+    sys.exit(_cli_main())

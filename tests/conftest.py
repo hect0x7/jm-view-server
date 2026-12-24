@@ -15,6 +15,7 @@ def isolated_home(tmp_path, monkeypatch):
     home = tmp_path / 'user-data'
     monkeypatch.setenv('HOME', str(home))
     monkeypatch.setenv('USERPROFILE', str(home))
+    monkeypatch.delenv('JMV_DATA_HOME', raising=False)
     monkeypatch.setenv('FLASK_SECRET_KEY', '')  # Restore even a key generated in run().
     monkeypatch.delenv('JM_ALLOWED_HOSTS', raising=False)
 

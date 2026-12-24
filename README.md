@@ -29,7 +29,7 @@
 
 <div align="center">
 
-https://github.com/user-attachments/assets/72323281-cee1-4d68-90a8-5153afd51f63
+https://github.com/user-attachments/assets/afdb0fa2-106e-4927-9d51-ff3c05517ffd
 
 </div>
 
@@ -137,40 +137,39 @@ https://github.com/user-attachments/assets/72323281-cee1-4d68-90a8-5153afd51f63
 
 ## 🚀 小白快速上手指南
 
-如果你不懂编程，请严格按照以下两步操作即可：
+### 方式一：免装 Python，下载即用（推荐新手）
 
-### 第一步：环境准备
+前往 [**GitHub Releases**](https://github.com/hect0x7/jm-view-server/releases/latest) 下载对应系统的安装包，无需安装 Python 或配置环境：
 
-本项目基于 Python 开发，因此你的电脑必须先安装 Python。
+| 平台 | 推荐安装包 | 说明 |
+| :--- | :--- | :--- |
+| **Windows 安装版（推荐）** | `jm-view-server-*-windows-x64-setup.exe` | 按用户安装（无需管理员权限），支持桌面快捷方式、文件夹右键「用 jm-view-server 打开」与系统托盘后台运行 |
+| **Windows 便携版** | `jm-view-server-*-windows-x64-portable.zip` | 解压到任意文件夹，双击 `jm-view-server.exe` 即可启动 |
+| **macOS (Apple Silicon)** | `jm-view-server-*-macos-arm64.tar.gz` | 解压后在终端运行 `./jms` |
+| **Linux (x64)** | `jm-view-server-*-linux-x64.tar.gz` | 解压后在终端运行 `./jms` |
 
-- 请前往 [Python 官网](https://www.python.org/downloads/) 下载并安装最新版 Python（安装时请务必勾选
-  `Add Python to PATH`）。
+**首次启动与使用提示：**
 
-### 第二步：一键安装与启动
+- **无黑窗托盘运行（Windows）**：双击 `jm-view-server.exe` 启动后自动打开浏览器，并在右下角系统托盘常驻；首次启动会提示选择漫画文件夹，之后可随时在托盘菜单或网页「设置 → 关于与更新」更换目录、开启开机自启或查看日志。
+- **手机扫码直达**：电脑和手机连在同一个 Wi-Fi 下，点击网页右上角的局域网地址即可弹出二维码，手机扫码直接看本。
+- **Windows SmartScreen 提示**：独立安装包暂未购买商业代码签名，首次运行若弹出「Windows 已保护你的电脑」，点击 **「更多信息 → 仍要运行」** 即可（也可对照 Release 中的 `SHA256SUMS.txt` 校验文件完整性）。
+- **Windows 防火墙弹窗**：首次启动时如弹出防火墙确认框，请勾选 **「专用网络」** 并允许访问，否则手机无法通过局域网打开页面。
+- **内置更新**：在网页「设置 → 关于与更新」或托盘菜单点击「检查更新」，即可校验并升级到最新版本（命令行可执行 `jms update`）。
 
-打开你电脑的**命令行终端**，复制并执行对应的命令：
+### 方式二：已有 Python 环境，一行命令启动
 
-- **Windows** (PowerShell):
+在漫画文件夹打开终端，一行命令即可安装并启动：
+
+- **Windows (PowerShell)**：
   ```powershell
-  pip install jm-view-server ; jms
+  pip install -U jm-view-server ; jms
   ```
-- **macOS / Linux**:
+- **macOS / Linux**：
   ```bash
-  pip3 install jm-view-server && jms
+  pip3 install -U jm-view-server && jms
   ```
 
-> **提示**：这行命令会帮你自动下载安装必要的组件，并以默认配置启动服务器。如果提示 80 端口无权限，可以参考下方进阶参数指定高位端口（如
-`-p 8080`）。
-
-**启动成功后怎么用？**
-终端里会打印出两行地址，例如：
-
-- 本机访问：`http://127.0.0.1:80`
-- 局域网访问：`http://192.168.1.100:80`
-
-你只需要在电脑的浏览器里打开第一个地址，或者在连着同一个 WiFi 的手机浏览器里打开第二个地址，就可以开始看漫画了！
-
-> **提示**：如果在终端没看清局域网地址也没关系，当你用电脑打开本机地址后，**网页的主页顶部也会直接显示并智能识别当前的局域网地址**，你可以一键复制发给手机直接访问。
+启动后浏览器打开终端里显示的地址（或点击网页顶栏地址弹出二维码用手机扫码），手机连上同一个 Wi-Fi 就能直接看本。如果提示 80 端口无权限，加上 `-p 8080` 即可。
 
 ---
 
@@ -182,7 +181,7 @@ https://github.com/user-attachments/assets/72323281-cee1-4d68-90a8-5153afd51f63
 jms ./comics -p 8080 -P '换成自己的访问密码'
 ```
 
-想用 HTTPS，在启动命令末尾加 `-s`。请使用终端里以 `https://` 开头的地址，文件浏览页顶部复制的地址使用 HTTP。
+想用 HTTPS，在启动命令末尾加 `-s`，访问地址与扫码链接会自动使用 `https://`。
 
 要自定义下载目录等选项，准备好 [jmcomic 配置文件](https://github.com/hect0x7/JMComic-Crawler-Python)，在启动命令末尾加 `-o op.yml`。
 
