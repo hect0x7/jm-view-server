@@ -33,28 +33,73 @@ class InMemoryThumbnailCache:
         获取指定图片文件的内存缩略图。
         返回: (bytes_data, mime_type, mtime, etag) 或在生成失败时返回 None。
         """
-        if not HAS_PILLOW or not os.path.isfile(file_path):
+        if not HAS_PILLOW:
             return None
 
         width = max_width or self.default_width
         height = max_height or self.default_height
 
-        try:
-            mtime = os.path.getmtime(file_path)
-        except OSError:
-            return None
+        from .archives import (
+            ArchiveError,
+            ArchivePasswordRequiredError,
+            ArchiveWrongPasswordError,
+            archive_manager,
+            is_virtual_archive_path,
+            split_virtual_path,
+        )
 
-        norm_path = os.path.normpath(file_path)
-        cache_key = (norm_path, mtime, width, height)
+        if is_virtual_archive_path(file_path):
+            try:
+                archive_path, inner_path, _ = split_virtual_path(file_path)
+                st = os.stat(archive_path)
+            except (ArchiveError, OSError):
+                return None
+            if not os.path.isfile(archive_path):
+                return None
 
-        with self._lock:
-            if cache_key in self._cache:
-                self._cache.move_to_end(cache_key)
-                return self._cache[cache_key]
+            mtime = st.st_mtime
+            cache_key = (
+                os.path.normcase(os.path.abspath(archive_path)),
+                inner_path,
+                st.st_mtime_ns,
+                st.st_size,
+                width,
+                height,
+            )
+            with self._lock:
+                if cache_key in self._cache:
+                    self._cache.move_to_end(cache_key)
+                    return self._cache[cache_key]
+
+            try:
+                raw_bytes = archive_manager.read_entry_bytes(archive_path, inner_path)
+            except (ArchivePasswordRequiredError, ArchiveWrongPasswordError):
+                raise
+            except (ArchiveError, OSError):
+                return None
+
+            image_source = io.BytesIO(raw_bytes)
+        else:
+            if not os.path.isfile(file_path):
+                return None
+            try:
+                mtime = os.path.getmtime(file_path)
+            except OSError:
+                return None
+
+            norm_path = os.path.normpath(file_path)
+            cache_key = (norm_path, mtime, width, height)
+
+            with self._lock:
+                if cache_key in self._cache:
+                    self._cache.move_to_end(cache_key)
+                    return self._cache[cache_key]
+
+            image_source = file_path
 
         # 缓存未命中，进行缩放生成
         try:
-            with Image.open(file_path) as img:
+            with Image.open(image_source) as img:
                 img = ImageOps.exif_transpose(img)
 
                 # 计算等比例缩小

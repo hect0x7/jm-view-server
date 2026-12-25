@@ -45,8 +45,13 @@ function ensurePageLoaded(idx) {
   }
 }
 
+function isDoubleMode(mode) {
+  var m = mode !== undefined ? mode : readerMode;
+  return m === 'double' || m === 'double_paged';
+}
+
 function isPagedMode() {
-  return readerMode === 'single';
+  return readerMode === 'single' || readerMode === 'double_paged';
 }
 
 function isWidePage(idx) {
@@ -198,10 +203,11 @@ function createDoubleBlankSlot(groupIndex, slot, blankId, beforePage, isEmptySpr
   if (isEmptySpread) blankSlot.classList.add('is-empty-spread');
   blankSlot.dataset.doubleGroup = String(groupIndex);
   blankSlot.dataset.doubleSlot = slot;
+  var rowStr = readerMode === 'double_paged' ? '1' : String(groupIndex + 1);
   blankSlot.style.setProperty('--reader-double-column', slot === 'left' ? '1' : '2');
-  blankSlot.style.setProperty('--reader-double-row', String(groupIndex + 1));
+  blankSlot.style.setProperty('--reader-double-row', rowStr);
   blankSlot.style.gridColumn = slot === 'left' ? '1' : '2';
-  blankSlot.style.gridRow = String(groupIndex + 1);
+  blankSlot.style.gridRow = rowStr;
 
   if (isInserted) {
     blankSlot.setAttribute('role', 'region');
@@ -286,14 +292,16 @@ function renderDoubleGroups() {
     clearDoublePageState(page);
   });
 
+  var isPagedDouble = readerMode === 'double_paged';
   doubleGroups.forEach(function(group, groupIndex) {
+    var rowStr = isPagedDouble ? '1' : String(groupIndex + 1);
     group.pages.forEach(function(pageIdx) {
       var page = pages[pageIdx];
       if (!page) return;
       page.classList.add('is-double-active');
       page.dataset.doubleGroup = String(groupIndex);
-      page.style.setProperty('--reader-double-row', String(groupIndex + 1));
-      page.style.gridRow = String(groupIndex + 1);
+      page.style.setProperty('--reader-double-row', rowStr);
+      page.style.gridRow = rowStr;
       if (group.kind === 'wide') {
         page.classList.add('is-double-wide', 'is-wide-page');
         page.style.gridColumn = '1 / -1';
@@ -335,6 +343,9 @@ function setActiveDoubleGroup(groupIndex, preferredPageIdx, persist) {
   group.pages.forEach(function(pageIdx) {
     if (pages[pageIdx]) pages[pageIdx].classList.add('is-double-current');
   });
+  doubleBlankSlots.forEach(function(slot) {
+    slot.classList.toggle('is-double-current', slot.dataset.doubleGroup === String(activeDoubleGroupIndex));
+  });
   preloadDoubleGroups(activeDoubleGroupIndex);
   updateProgress(activePageIndex);
   updateGridCurrentPage();
@@ -355,7 +366,7 @@ function scrollToDoubleGroup(groupIndex, behavior) {
 }
 
 function stepDoubleGroup(delta) {
-  if (readerMode !== 'double') return;
+  if (!isDoubleMode()) return;
   if (!doubleGroups.length) rebuildDoubleGroups(activePageIndex, { scroll: false });
   if (!doubleGroups.length) return;
   var targetIdx = activeDoubleGroupIndex + delta;
@@ -364,14 +375,16 @@ function stepDoubleGroup(delta) {
     return;
   }
   if (targetIdx >= doubleGroups.length) {
-    if (isAutoNext && NEXT_DIR_PATH) showJumpCountdown();
-    else if (window.toast) toast('已经是最后一页');
+    if (isAutoNext && NEXT_DIR_PATH) {
+      if (!jumpBar && !autoJumpTimer && !isLoadingNextAlbum) showJumpCountdown();
+    } else if (window.toast) toast('已经是最后一页');
     return;
   }
   if (targetIdx < doubleGroups.length - 1 && typeof cancelJump === 'function') cancelJump();
   var group = doubleGroups[targetIdx];
   var preferred = group && group.pages.length ? group.anchor : activePageIndex;
   setActiveDoubleGroup(targetIdx, preferred, true);
+  if (readerMode === 'double_paged') return;
   cancelReaderPageNavigation();
   var reduced = window.jmvPrefersReducedMotion && window.jmvPrefersReducedMotion();
   var nav = { index: preferred, timers: [] };
@@ -415,7 +428,13 @@ function rebuildDoubleGroups(preferredPageIdx, options) {
   var anchorTop = anchorElement ? anchorElement.getBoundingClientRect().top : null;
   doubleGroups = buildDoubleGroups();
   activeDoubleGroupIndex = findDoubleGroupIndex(keepIndex);
-  if (readerMode !== 'double') return;
+  if (!isDoubleMode()) return;
+  if (readerMode === 'double_paged') {
+    setDoubleContinuousLayout(false);
+    renderDoubleGroups();
+    setActiveDoubleGroup(activeDoubleGroupIndex, keepIndex, false);
+    return;
+  }
   setDoubleContinuousLayout(true);
   renderDoubleGroups();
   if (options.navigateToPage) {
@@ -481,6 +500,7 @@ stream.addEventListener('load', function(e) {
   if (e.target && e.target.currentSrc && e.target.currentSrc.indexOf('data:image/') === 0) return;
   if (e.target && e.target.classList && e.target.classList.contains('page-img')) {
     if (typeof updateImageRotationFit === 'function') updateImageRotationFit(e.target);
+    if (window.JmvAutoTrim && JmvAutoTrim.isEnabled()) JmvAutoTrim.refreshImage(e.target);
     updateImagePageType(e.target);
     // The viewport center can move to a different page as placeholders expand
     // even when the browser has no new scroll event to deliver.
@@ -517,12 +537,26 @@ function showSingleReaderTip() {
   if (window.toast) toast('单页模式：点击左右翻页，按方向键翻页，右键图片可收藏/旋转，按 ? 查看帮助', 'success');
 }
 
+function showDoublePagedReaderTip() {
+  try {
+    if (localStorage.getItem('jmv-onboarding-double-paged-v1') === '1') return;
+    localStorage.setItem('jmv-onboarding-double-paged-v1', '1');
+  } catch (e) {}
+  if (window.toast) toast('双页翻页：视口贴合单屏对开，方向键 / 滚轮 / 点击左右区 / 滑动即可翻页', 'success');
+}
+
+function cycleReaderMode() {
+  var order = ['scroll', 'single', 'double', 'double_paged'];
+  var idx = order.indexOf(readerMode);
+  setReaderMode(order[(idx + 1) % order.length]);
+}
+
 function setReaderMode(mode, options) {
   options = options || {};
   cancelReaderPageNavigation();
   cancelAnimationFrame(viewportRestoreFrame);
   viewportRestoreFrame = null;
-  var nextMode = mode === 'single' || mode === 'double' ? mode : 'scroll';
+  var nextMode = (mode === 'single' || mode === 'double' || mode === 'double_paged') ? mode : 'scroll';
   var keepIndex = options.initial ? activePageIndex : currentPageIdx();
   if (options.initial && entryPageIndex < 0) keepIndex = pageAtPosition(0);
   var previousMode = readerMode;
@@ -537,18 +571,25 @@ function setReaderMode(mode, options) {
   activePageIndex = Math.max(0, Math.min(pages.length - 1, keepIndex));
   document.body.classList.toggle('reader-single', readerMode === 'single');
   document.body.classList.toggle('reader-double', readerMode === 'double');
+  document.body.classList.toggle('reader-double-paged', readerMode === 'double_paged');
   stream.classList.toggle('reader-single-mode', readerMode === 'single');
   stream.classList.toggle('reader-double-mode', readerMode === 'double');
+  stream.classList.toggle('reader-double-paged-mode', readerMode === 'double_paged');
   syncReaderModeControl();
   syncImageActionInsert();
-  if (window.JmvPrefs && readerMode !== 'double') {
+  if (window.JmvPrefs && !isDoubleMode(readerMode)) {
     applyImageSize(JmvPrefs.get(readerMode === 'scroll' ? 'scrollImageSize' : 'imageSize'), true);
   }
   applySingleFit(singleFit, false);
-  if (previousMode === 'double' && readerMode !== 'double') cleanupDoubleLayout();
+  if (previousMode === 'double' && readerMode !== 'double') {
+    if (readerMode === 'double_paged') setDoubleContinuousLayout(false);
+    else cleanupDoubleLayout();
+  } else if (previousMode === 'double_paged' && !isDoubleMode(readerMode)) {
+    cleanupDoubleLayout();
+  }
   pages.forEach(function(page, idx) {
     page.classList.toggle('is-active', readerMode === 'single' && idx === activePageIndex);
-    if (readerMode !== 'double') clearDoublePageState(page);
+    if (!isDoubleMode(readerMode)) clearDoublePageState(page);
   });
 
   if (readerMode === 'single') {
@@ -557,6 +598,11 @@ function setReaderMode(mode, options) {
     updateProgress(activePageIndex);
     if (!options.initial) saveCurrentProgress(activePageIndex);
     if (!options.initial) showSingleReaderTip();
+  } else if (readerMode === 'double_paged') {
+    window.scrollTo(0, 0);
+    rebuildDoubleGroups(activePageIndex, { scroll: false });
+    if (!options.initial) saveCurrentProgress(activePageIndex);
+    if (!options.initial) showDoublePagedReaderTip();
   } else if (readerMode === 'double') {
     rebuildDoubleGroups(activePageIndex, {
       behavior: options.initial ? 'auto' : 'smooth',
@@ -623,6 +669,10 @@ function gotoPage(idx) {
     loadSinglePageAndNeighbors(idx);
     target.scrollTop = 0;
     updateGridCurrentPage();
+  } else if (readerMode === 'double_paged') {
+    if (!doubleGroups.length) rebuildDoubleGroups(idx, { scroll: false });
+    setActiveDoubleGroup(findDoubleGroupIndex(idx), idx, true);
+    return;
   } else if (readerMode === 'double') {
     if (!doubleGroups.length) rebuildDoubleGroups(idx);
     applyDoubleGroup(findDoubleGroupIndex(idx), idx);
@@ -662,7 +712,7 @@ function applyReadingDirection(direction, persist) {
     button.classList.toggle('active', selected);
     button.setAttribute('aria-pressed', String(selected));
   });
-  if (changed && readerMode === 'double') rebuildDoubleGroups(activePageIndex, { scroll: false });
+  if (changed && isDoubleMode()) rebuildDoubleGroups(activePageIndex, { scroll: false });
   if (changed && readerGridOverlay && readerGridOverlay.classList.contains('show')) rebuildReaderGrid();
   if (persist) {
     if (window.JmvPrefs) JmvPrefs.set('readingDirection', readingDirection);

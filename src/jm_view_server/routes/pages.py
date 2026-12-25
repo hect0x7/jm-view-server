@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import os
 from urllib.parse import quote
 
@@ -6,8 +8,52 @@ from flask import abort, Response
 from flask import render_template, send_from_directory
 from flask import request, session, redirect, flash, jsonify
 
+from ..archives import (
+    ArchiveEntryNotFoundError,
+    ArchiveEntryTooLargeError,
+    ArchiveError,
+    ArchivePasswordRequiredError,
+    ArchiveWrongPasswordError,
+    InvalidArchivePathError,
+    archive_manager,
+    guess_image_mimetype,
+    is_virtual_archive_path,
+    join_virtual_path,
+    parent_of_virtual_path,
+    parse_archive_path,
+    resolve_archive_navigation_path,
+    split_virtual_path,
+)
 from ..driver import get_lan_ip
 from ..metadata import attach_episode_local_paths, infer_jm_id_from_dirname
+from .files import is_protected_data_path
+
+
+def _build_archive_breadcrumbs(archive_path: str, inner_path: str) -> list[dict[str, str]]:
+    """Build clickable breadcrumb segments for ``<parent> / <archive> :: <sub1> / <sub2>``."""
+    parent_dir = os.path.dirname(archive_path).replace('\\', '/')
+    crumbs = []
+    if parent_dir and parent_dir != archive_path:
+        crumbs.append({
+            'label': os.path.basename(parent_dir.rstrip('/')) or parent_dir,
+            'path': parent_dir,
+            'kind': 'parent',
+        })
+    crumbs.append({
+        'label': os.path.basename(archive_path),
+        'path': archive_path,
+        'kind': 'archive',
+    })
+    if inner_path:
+        parts = inner_path.split('/')
+        for i, part in enumerate(parts):
+            sub = '/'.join(parts[:i + 1])
+            crumbs.append({
+                'label': part,
+                'path': join_virtual_path(archive_path, sub),
+                'kind': 'inner',
+            })
+    return crumbs
 
 
 class PageRoutesMixin:
@@ -53,6 +99,91 @@ class PageRoutesMixin:
         if path is None:
             return redirect('/')
 
+        if is_protected_data_path(path):
+            return abort(403)
+
+        try:
+            parsed_archive = parse_archive_path(path)
+        except InvalidArchivePathError:
+            return abort(400)
+
+        if parsed_archive is not None:
+            archive_path, inner_path = parsed_archive
+            if is_protected_data_path(archive_path):
+                return abort(403)
+            archive_name = os.path.basename(archive_path)
+            try:
+                index = archive_manager.get_index(archive_path)
+            except ArchiveError:
+                return abort(404)
+
+            if archive_manager.is_locked(archive_path):
+                locked_path = join_virtual_path(archive_path, inner_path)
+                return render_template(
+                    self.url_format(self.mobile_check(), "jm_view.html"),
+                    data={
+                        'title': archive_name,
+                        'full_path': locked_path,
+                        'images': [],
+                        'dir_image_count': 0,
+                        'openFromDir': quote(openFromDir),
+                        'next_dir_path': '',
+                        'os_type': self._os_type(),
+                        'metadata': None,
+                        'inferred_jm_id': infer_jm_id_from_dirname(os.path.splitext(archive_name)[0]),
+                        'archive_locked': True,
+                        'archive_path': archive_path,
+                        'archive_name': archive_name,
+                        'is_archive': True,
+                    },
+                    randomArg=self.url_random_arg(),
+                )
+
+            if inner_path in index.entries_by_path:
+                inner_path = index.entries_by_path[inner_path].parent_dir
+            if inner_path not in index.dirs:
+                return abort(404)
+
+            target_path = join_virtual_path(archive_path, inner_path)
+            if not self.file_manager.check_dir_can_open_jm_view(target_path):
+                first_readable = self.file_manager.find_first_readable_archive_dir(archive_path, inner_path)
+                if first_readable:
+                    target_path = first_readable
+
+            print(f'jm_view: {target_path}')
+            images = self.file_manager.get_jm_view_images(target_path)
+            next_dir = self.file_manager.get_next_dir(target_path)
+            next_dir_path = quote(next_dir) if next_dir else ''
+            metadata = attach_episode_local_paths(
+                self.file_manager.metadata_store.read_dir_metadata(target_path),
+                target_path,
+                metadata_store=self.file_manager.metadata_store,
+            )
+            title = self.file_manager._entry_basename(target_path)
+            inferred_jm_id = infer_jm_id_from_dirname(os.path.splitext(title)[0])
+            return render_template(
+                self.url_format(self.mobile_check(), "jm_view.html"),
+                data={
+                    'title': title,
+                    'full_path': target_path,
+                    'images': images,
+                    'dir_image_count': len(images),
+                    'openFromDir': quote(openFromDir),
+                    'next_dir_path': next_dir_path,
+                    'os_type': self._os_type(),
+                    'metadata': metadata,
+                    'inferred_jm_id': inferred_jm_id,
+                    'archive_locked': False,
+                    'archive_path': archive_path,
+                    'archive_name': archive_name,
+                    'is_archive': True,
+                },
+                randomArg=self.url_random_arg(),
+            )
+
+        if is_virtual_archive_path(path):
+            return abort(404)
+
         path = os.path.abspath(path)
         if os.path.isfile(path):
             path = common.of_dir_path(path)
@@ -83,6 +214,10 @@ class PageRoutesMixin:
                                    'os_type': self._os_type(),
                                    'metadata': metadata,
                                    'inferred_jm_id': inferred_jm_id,
+                                   'archive_locked': False,
+                                   'archive_path': '',
+                                   'archive_name': '',
+                                   'is_archive': False,
                                },
                                randomArg=self.url_random_arg())
 
@@ -99,6 +234,43 @@ class PageRoutesMixin:
         path = request.args.get('path', None)
         if path is None:
             return abort(403)
+        if is_protected_data_path(path):
+            return abort(403)
+
+        if is_virtual_archive_path(path):
+            try:
+                archive_path, inner_path, _ = split_virtual_path(path)
+            except InvalidArchivePathError:
+                return abort(400)
+            if is_protected_data_path(archive_path):
+                return abort(403)
+            if not inner_path or not os.path.isfile(archive_path):
+                return abort(404)
+            try:
+                index = archive_manager.get_index(archive_path)
+                entry = index.entries_by_path.get(inner_path)
+                if entry is None:
+                    return abort(404)
+                etag = f'"arc_{index.mtime_ns}_{entry.crc}_{entry.size}"'
+                if request.headers.get('If-None-Match') == etag and not archive_manager.is_locked(archive_path):
+                    return Response(status=304)
+                data = archive_manager.read_entry_bytes(archive_path, inner_path)
+            except ArchiveEntryNotFoundError:
+                return abort(404)
+            except (ArchivePasswordRequiredError, ArchiveWrongPasswordError):
+                return jsonify({'error': '压缩包已加密，请先解锁', 'code': 'ARCHIVE_LOCKED'}), 403
+            except ArchiveEntryTooLargeError as exc:
+                return jsonify({'error': str(exc)}), 413
+            except ArchiveError:
+                return abort(400)
+
+            mime = guess_image_mimetype(inner_path)
+            resp = Response(data, mimetype=mime)
+            resp.headers['ETag'] = etag
+            resp.headers['Cache-Control'] = (
+                'private, max-age=3600' if index.is_encrypted else 'public, max-age=86400'
+            )
+            return resp
 
         return send_from_directory(os.path.dirname(path),
                                    os.path.basename(path),
@@ -116,11 +288,8 @@ class PageRoutesMixin:
         raw_path = request.args.get('path', None)
         if not raw_path:
             return jsonify({'error': 'Path required'}), 400
-
-        path = os.path.abspath(raw_path)
-
-        if not os.path.isfile(path):
-            return abort(404)
+        if is_protected_data_path(raw_path):
+            return abort(403)
 
         from ..thumbnail import thumbnail_cache, system_video_thumbnail_cache, ThumbnailBusyError
         from ..windows_thumbnail import is_video_file
@@ -130,6 +299,56 @@ class PageRoutesMixin:
         source = request.args.get('source', 'image')
         if source not in ('image', 'system'):
             return jsonify({'error': 'Unsupported thumbnail source'}), 400
+
+        if is_virtual_archive_path(raw_path):
+            if source != 'image':
+                return abort(404)
+            try:
+                archive_path, inner_path, _ = split_virtual_path(raw_path)
+            except InvalidArchivePathError:
+                return abort(400)
+            if is_protected_data_path(archive_path):
+                return abort(403)
+            if not inner_path or not os.path.isfile(archive_path):
+                return abort(404)
+            virtual_path = join_virtual_path(archive_path, inner_path)
+            try:
+                index = archive_manager.get_index(archive_path)
+                if inner_path not in index.entries_by_path:
+                    return abort(404)
+                thumb_res = thumbnail_cache.get_thumbnail(virtual_path, max_width=width, max_height=height)
+            except (ArchivePasswordRequiredError, ArchiveWrongPasswordError):
+                return Response(status=403, headers={'Cache-Control': 'no-store'})
+            except ArchiveError:
+                return abort(404)
+
+            if thumb_res:
+                data, mime_type, mtime, etag = thumb_res
+                if_none_match = request.headers.get('If-None-Match')
+                if if_none_match and if_none_match == etag:
+                    return Response(status=304)
+                response = Response(data, mimetype=mime_type)
+                response.headers['Cache-Control'] = (
+                    'private, max-age=3600' if index.is_encrypted else 'public, max-age=86400'
+                )
+                response.headers['ETag'] = etag
+                return response
+
+            if request.args.get('strict') == '1':
+                return abort(404)
+            try:
+                raw_data = archive_manager.read_entry_bytes(archive_path, inner_path)
+            except (ArchivePasswordRequiredError, ArchiveWrongPasswordError):
+                return Response(status=403, headers={'Cache-Control': 'no-store'})
+            except ArchiveError:
+                return abort(404)
+            return Response(raw_data, mimetype=guess_image_mimetype(inner_path))
+
+        path = os.path.abspath(raw_path)
+
+        if not os.path.isfile(path):
+            return abort(404)
+
         system_source = source == 'system'
         if system_source and not is_video_file(path):
             return abort(404)
@@ -168,6 +387,62 @@ class PageRoutesMixin:
         path = request.args.get('path', None)
         if not path:
             return jsonify({'status': 'error', 'message': 'Path is required'}), 400
+        if is_protected_data_path(path):
+            return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
+
+        try:
+            parsed_archive = parse_archive_path(path)
+        except InvalidArchivePathError:
+            return jsonify({'status': 'error', 'message': 'Invalid archive path'}), 400
+
+        if parsed_archive is not None:
+            archive_path, inner_path = parsed_archive
+            if is_protected_data_path(archive_path):
+                return jsonify({'status': 'error', 'message': 'Forbidden'}), 403
+            archive_name = os.path.basename(archive_path)
+            try:
+                index = archive_manager.get_index(archive_path)
+            except ArchiveError:
+                return jsonify({'status': 'error', 'message': 'Invalid archive'}), 400
+            if archive_manager.is_locked(archive_path):
+                return jsonify({
+                    'status': 'error',
+                    'code': 'ARCHIVE_LOCKED',
+                    'message': '压缩包已加密，请先解锁',
+                    'archive_path': archive_path,
+                    'archive_name': archive_name,
+                }), 403
+            if inner_path in index.entries_by_path:
+                inner_path = index.entries_by_path[inner_path].parent_dir
+            if inner_path not in index.dirs:
+                return jsonify({'status': 'error', 'message': 'Path not found'}), 404
+            target_path = join_virtual_path(archive_path, inner_path)
+            if not self.file_manager.check_dir_can_open_jm_view(target_path):
+                first_readable = self.file_manager.find_first_readable_archive_dir(archive_path, inner_path)
+                if first_readable:
+                    target_path = first_readable
+            next_dir = self.file_manager.get_next_dir(target_path)
+            next_dir_path = quote(next_dir) if next_dir else ''
+            images = self.file_manager.get_jm_view_images(target_path)
+            metadata = attach_episode_local_paths(
+                self.file_manager.metadata_store.read_dir_metadata(target_path),
+                target_path,
+                metadata_store=self.file_manager.metadata_store,
+            )
+            title = self.file_manager._entry_basename(target_path)
+            return jsonify({
+                'status': 'ok',
+                'title': title,
+                'full_path': target_path,
+                'images': images,
+                'dir_image_count': len(images),
+                'next_dir_path': next_dir_path,
+                'metadata': metadata,
+                'inferred_jm_id': infer_jm_id_from_dirname(os.path.splitext(title)[0]) or '',
+            })
+
+        if is_virtual_archive_path(path):
+            return jsonify({'status': 'error', 'message': 'Path not found'}), 404
 
         path = os.path.abspath(path)
 
@@ -206,8 +481,98 @@ class PageRoutesMixin:
             return redirect('/login')
 
         # 已经登录了，返回文件夹内文件信息（此时为默认路径）
-        path = request.args.get('path', self.file_manager.default_path)
-        path = os.path.abspath(path)
+        raw_path = request.args.get('path', self.file_manager.default_path)
+        raw_path = resolve_archive_navigation_path(raw_path)
+        if is_protected_data_path(raw_path):
+            return abort(403)
+
+        try:
+            parsed_archive = parse_archive_path(raw_path)
+        except InvalidArchivePathError:
+            return render_template(
+                self.url_format(self.mobile_check(), "download_error.html"),
+                filename=raw_path, randomArg=self.url_random_arg()), 400
+
+        display_host = self.get_display_host(get_lan_ip)
+        port = self.extra.get('port', self.DEFAULT_PORT)
+
+        if parsed_archive is not None:
+            archive_path, inner_path = parsed_archive
+            if is_protected_data_path(archive_path):
+                return abort(403)
+            canonical_path = join_virtual_path(archive_path, inner_path)
+            archive_name = os.path.basename(archive_path)
+            try:
+                index = archive_manager.get_index(archive_path)
+            except ArchiveError:
+                if request.args.get('resume') == '1':
+                    return redirect('/?home=1')
+                return render_template(
+                    self.url_format(self.mobile_check(), "download_error.html"),
+                    filename=canonical_path, randomArg=self.url_random_arg()), 404
+
+            locked = archive_manager.is_locked(archive_path)
+            if not locked and inner_path not in index.dirs:
+                if request.args.get('resume') == '1':
+                    return redirect('/?home=1')
+                return render_template(
+                    self.url_format(self.mobile_check(), "download_error.html"),
+                    filename=canonical_path, randomArg=self.url_random_arg()), 404
+
+            if locked:
+                files_data, default_sort_field, default_sort_dir = [], 'name', 'asc'
+                current_meta = None
+                can_jm_view = False
+                dir_img_count = 0
+            else:
+                files_data, default_sort_field, default_sort_dir = self.file_manager.get_files_data_with_sort(canonical_path)
+                current_meta = attach_episode_local_paths(
+                    self.file_manager.metadata_store.read_dir_metadata(canonical_path),
+                    canonical_path,
+                    metadata_store=self.file_manager.metadata_store,
+                )
+                can_jm_view = self.file_manager.check_dir_can_open_jm_view(canonical_path)
+                dir_img_count = self.file_manager.count_dir_images(canonical_path)
+
+            return render_template(
+                self.url_format(self.mobile_check(), "index.html"),
+                data={
+                    "files": files_data,
+                    "drivers": self.file_manager.DRIVERS_LIST,
+                    "currentPath": canonical_path,
+                    "defaultPath": self.file_manager.default_path,
+                    "lan_ip": display_host,
+                    "port": port,
+                    "server_addr": self.format_server_addr(display_host, port),
+                    "lan_url": self.format_http_url(display_host, port),
+                    "os_type": self._os_type(),
+                    "default_sort_field": default_sort_field,
+                    "default_sort_dir": default_sort_dir,
+                    "auth_enabled": bool(self.password),
+                    "currentMeta": current_meta,
+                    "currentCanJmView": can_jm_view,
+                    "currentDirImageCount": dir_img_count,
+                    "isArchive": True,
+                    "isReadOnly": True,
+                    "archiveLocked": locked,
+                    "archivePath": archive_path,
+                    "archiveName": archive_name,
+                    "archiveHasPassword": (not locked) and archive_manager.has_password(archive_path),
+                    "archiveHasRememberedPassword": (not locked) and archive_manager.has_remembered_password(archive_path),
+                    "archiveParentPath": parent_of_virtual_path(canonical_path),
+                    "archiveBreadcrumbs": _build_archive_breadcrumbs(archive_path, inner_path),
+                },
+                randomArg=self.url_random_arg(),
+            )
+
+        if is_virtual_archive_path(raw_path):
+            if request.args.get('resume') == '1':
+                return redirect('/?home=1')
+            return render_template(
+                self.url_format(self.mobile_check(), "download_error.html"),
+                filename=raw_path, randomArg=self.url_random_arg()), 404
+
+        path = os.path.abspath(raw_path)
         path = common.fix_filepath(path)
 
         # 自动恢复的目录可能已移动、被删除或变成普通文件。显式路径仍保留原有错误提示。
@@ -228,8 +593,6 @@ class PageRoutesMixin:
             path,
             metadata_store=self.file_manager.metadata_store,
         )
-        display_host = self.get_display_host(get_lan_ip)
-        port = self.extra.get('port', self.DEFAULT_PORT)
         return render_template(self.url_format(self.mobile_check(), "index.html"),
                                data={
                                    "files": files_data,
@@ -238,8 +601,8 @@ class PageRoutesMixin:
                                    "defaultPath": self.file_manager.default_path,
                                    "lan_ip": display_host,
                                    "port": port,
-                                   "server_addr": f"{display_host}:{port}",
-                                   "lan_url": f"http://{display_host}:{port}",
+                                   "server_addr": self.format_server_addr(display_host, port),
+                                   "lan_url": self.format_http_url(display_host, port),
                                    "os_type": self._os_type(),
                                    "default_sort_field": default_sort_field,
                                    "default_sort_dir": default_sort_dir,
@@ -247,6 +610,15 @@ class PageRoutesMixin:
                                    "currentMeta": current_meta,
                                    "currentCanJmView": self.file_manager.check_dir_can_open_jm_view(path),
                                    "currentDirImageCount": self.file_manager.count_dir_images(path),
+                                   "isArchive": False,
+                                   "isReadOnly": False,
+                                   "archiveLocked": False,
+                                   "archivePath": "",
+                                   "archiveName": "",
+                                   "archiveHasPassword": False,
+                                   "archiveHasRememberedPassword": False,
+                                   "archiveParentPath": "",
+                                   "archiveBreadcrumbs": [],
                                },
                                randomArg=self.url_random_arg())
 

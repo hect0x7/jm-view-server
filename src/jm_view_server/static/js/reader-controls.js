@@ -3,14 +3,15 @@ var readerShortcutList = document.getElementById('readerShortcutList');
 var readerShortcuts = [
   { keys: ['←'], label: '单页 / 下拉：上一页；双页：上一组（日漫模式为下一组）' },
   { keys: ['→'], label: '单页 / 下拉：下一页；双页：下一组（日漫模式为上一组）' },
-  { keys: ['点击左右侧'], label: '单页：翻页；双页：按阅读方向切换上 / 下一组' },
-  { keys: ['PageUp'], label: '单页：向上滚至页首后上一页；下拉：上一页；双页：向上滚动' },
-  { keys: ['PageDown', 'Space'], label: '单页：向下滚至页尾后下一页；下拉：下一页；双页：向下滚动' },
-  { keys: ['Home', 'End'], label: '单页 / 下拉：第一 / 最后一页；双页：页首 / 页尾' },
+  { keys: ['点击左右侧'], label: '单页：翻页；双页下拉 / 双页翻页：按阅读方向切换上 / 下一组' },
+  { keys: ['滚轮 / 滑动'], label: '双页翻页：直接切换上一对 / 下一对跨页' },
+  { keys: ['PageUp'], label: '单页 / 双页翻页：上一页/组；下拉：上一页；双页下拉：向上滚动' },
+  { keys: ['PageDown', 'Space'], label: '单页 / 双页翻页：下一页/组；下拉：下一页；双页下拉：向下滚动' },
+  { keys: ['Home', 'End'], label: '单页 / 双页翻页 / 下拉：第一 / 最后一页；双页下拉：页首 / 页尾' },
   { keys: ['G'], label: '跳转页码' },
   { keys: ['T', 'I'], label: '打开缩略图画板（拖拽调序 / 插页管理）' },
   { keys: ['B'], label: '打开漫画信息面板' },
-  { keys: ['M'], label: '切换下拉 / 单页 / 双页' },
+  { keys: ['M'], label: '切换下拉 / 单页 / 双页下拉 / 双页翻页' },
   { keys: ['D'], label: '双页：切换从左向右(1 2) / 从右向左(2 1)' },
   { keys: ['F'], label: '切换全屏' },
   { keys: ['H'], label: '展开 / 固定阅读工具栏' },
@@ -69,15 +70,23 @@ readerModePop.querySelectorAll('[data-reader-mode]').forEach(function(button) {
   button.addEventListener('click', function() {
     var mode = button.dataset.readerMode;
     if (mode === 'double') {
-      if (readerMode !== 'double') {
-        setReaderMode('double');
-        setReaderDirectionOpen(true);
-      } else {
-        setReaderDirectionOpen(readerDirectionControl.hidden);
-      }
+      var targetDouble = (readerMode === 'double' || readerMode === 'double_paged')
+        ? readerMode
+        : (typeof lastDoubleMode === 'string' && (lastDoubleMode === 'double' || lastDoubleMode === 'double_paged') ? lastDoubleMode : 'double');
+      setReaderMode(targetDouble);
+      setReaderDirectionOpen(true);
       return;
     }
     setReaderMode(mode);
+  });
+});
+readerModePop.querySelectorAll('[data-reader-double-style]').forEach(function(button) {
+  button.addEventListener('click', function() {
+    var style = button.dataset.readerDoubleStyle;
+    if (style === 'double' || style === 'double_paged') {
+      setReaderMode(style);
+      setReaderDirectionOpen(true);
+    }
   });
 });
 
@@ -88,12 +97,7 @@ function changeReaderDirection(direction) {
 document.querySelectorAll('[data-reader-direction]').forEach(function(button) {
   button.addEventListener('click', function() {
     var direction = button.dataset.readerDirection;
-    if (readerDirectionControl.contains(button)) {
-      applyReadingDirection(direction, true);
-      setReaderDirectionOpen(false, true);
-    } else {
-      changeReaderDirection(direction);
-    }
+    changeReaderDirection(direction);
   });
 });
 
@@ -128,7 +132,7 @@ stream.addEventListener('click', function(e) {
     var singleRect = stream.getBoundingClientRect();
     var clickedLeft = e.clientX < singleRect.left + singleRect.width / 2;
     gotoPage(adjacentPage(activePageIndex, clickedLeft ? -1 : 1));
-  } else if (readerMode === 'double') {
+  } else if (readerMode === 'double' || readerMode === 'double_paged') {
     var doubleRect = stream.getBoundingClientRect();
     var clickedLeftSide = e.clientX < doubleRect.left + doubleRect.width / 2;
     var doubleStep = clickedLeftSide ? (readingDirection === 'rtl' ? 1 : -1) : (readingDirection === 'rtl' ? -1 : 1);
@@ -139,7 +143,63 @@ stream.addEventListener('dblclick', function(e) {
   clearTimeout(pageClickTimer);
 });
 
+// 双页翻页模式：滚轮翻页与水平触摸滑动翻页
+var doublePagedWheelLockUntil = 0;
+stream.addEventListener('wheel', function(e) {
+  if (readerMode !== 'double_paged') return;
+  if (e.ctrlKey || e.metaKey) return;
+  if (readerConfig && readerConfig.archiveLocked) return;
+  if ((imageActions && imageActions.classList.contains('show')) ||
+      (readerGridOverlay && readerGridOverlay.classList.contains('show')) ||
+      (typeof isReaderMetaOpen === 'function' && isReaderMetaOpen()) ||
+      (readerHelp && readerHelp.classList.contains('show')) ||
+      (jumpPop && jumpPop.classList.contains('show')) ||
+      (morePop && morePop.classList.contains('show'))) {
+    return;
+  }
+  var delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  if (Math.abs(delta) < 12) return;
+  e.preventDefault();
+  var now = Date.now();
+  if (now < doublePagedWheelLockUntil) return;
+  doublePagedWheelLockUntil = now + 220;
+  stepDoubleGroup(delta > 0 ? 1 : -1);
+}, { passive: false });
+
+var doublePagedTouchStart = null;
+stream.addEventListener('touchstart', function(e) {
+  if (readerMode !== 'double_paged' || !e.touches || e.touches.length !== 1) {
+    doublePagedTouchStart = null;
+    return;
+  }
+  doublePagedTouchStart = {
+    x: e.touches[0].clientX,
+    y: e.touches[0].clientY,
+    at: Date.now()
+  };
+}, { passive: true });
+stream.addEventListener('touchmove', function(e) {
+  if (e.touches && e.touches.length > 1) doublePagedTouchStart = null;
+}, { passive: true });
+stream.addEventListener('touchend', function(e) {
+  if (!doublePagedTouchStart || readerMode !== 'double_paged') {
+    doublePagedTouchStart = null;
+    return;
+  }
+  var start = doublePagedTouchStart;
+  doublePagedTouchStart = null;
+  if (!e.changedTouches || !e.changedTouches.length) return;
+  var dx = e.changedTouches[0].clientX - start.x;
+  var dy = e.changedTouches[0].clientY - start.y;
+  var elapsed = Date.now() - start.at;
+  if (elapsed > 600 || Math.abs(dx) < 48 || Math.abs(dx) <= Math.abs(dy) * 1.4) return;
+  suppressPageClickUntil = Date.now() + 260;
+  var step = dx < 0 ? (readingDirection === 'rtl' ? -1 : 1) : (readingDirection === 'rtl' ? 1 : -1);
+  stepDoubleGroup(step);
+}, { passive: true });
+
 document.addEventListener('keydown', function(e) {
+  if (readerConfig && readerConfig.archiveLocked) return;
   if (document.querySelector('dialog[open]')) return;
   if (imageActions && imageActions.classList.contains('show')) return;
   var isEsc = e.key === 'Escape' || e.key === 'Esc';
@@ -147,8 +207,7 @@ document.addEventListener('keydown', function(e) {
     if (jumpPop && jumpPop.classList.contains('show')) { e.preventDefault(); closeJump(true); return; }
     if (!readerModePop.hidden) {
       e.preventDefault();
-      if (readerDirectionControl.hidden) closeReaderModePop(true);
-      else setReaderDirectionOpen(false, true);
+      closeReaderModePop(true);
       return;
     }
     if (morePop && morePop.classList.contains('show')) { e.preventDefault(); closeMore(); return; }
@@ -175,7 +234,7 @@ document.addEventListener('keydown', function(e) {
   switch (e.key) {
     case 'ArrowLeft':
       e.preventDefault();
-      if (readerMode === 'double') {
+      if (isDoubleMode()) {
         stepDoubleGroup(readingDirection === 'rtl' ? 1 : -1);
       } else {
         gotoPage(adjacentPage(cur, -1));
@@ -183,7 +242,7 @@ document.addEventListener('keydown', function(e) {
       break;
     case 'ArrowRight':
       e.preventDefault();
-      if (readerMode === 'double') {
+      if (isDoubleMode()) {
         stepDoubleGroup(readingDirection === 'rtl' ? -1 : 1);
       } else {
         gotoPage(adjacentPage(cur, 1));
@@ -191,19 +250,30 @@ document.addEventListener('keydown', function(e) {
       break;
     case 'ArrowUp':
       if (readerMode === 'double') break;
+      if (readerMode === 'double_paged') { e.preventDefault(); stepDoubleGroup(-1); }
       break;
     case 'ArrowDown':
       if (readerMode === 'double') break;
+      if (readerMode === 'double_paged') { e.preventDefault(); stepDoubleGroup(1); }
       break;
     case 'PageUp':
       if (readerMode === 'double') break;
-      e.preventDefault(); if (!scrollActiveSinglePage(-1)) gotoPage(adjacentPage(cur, -1)); break;
+      e.preventDefault();
+      if (readerMode === 'double_paged') stepDoubleGroup(-1);
+      else if (!scrollActiveSinglePage(-1)) gotoPage(adjacentPage(cur, -1));
+      break;
     case 'PageDown':
       if (readerMode === 'double') break;
-      e.preventDefault(); if (!scrollActiveSinglePage(1)) gotoPage(adjacentPage(cur, 1)); break;
+      e.preventDefault();
+      if (readerMode === 'double_paged') stepDoubleGroup(1);
+      else if (!scrollActiveSinglePage(1)) gotoPage(adjacentPage(cur, 1));
+      break;
     case ' ':
       if (readerMode === 'double' || e.target.tagName === 'BUTTON') break;
-      e.preventDefault(); if (!scrollActiveSinglePage(1)) gotoPage(adjacentPage(cur, 1)); break;
+      e.preventDefault();
+      if (readerMode === 'double_paged') stepDoubleGroup(1);
+      else if (!scrollActiveSinglePage(1)) gotoPage(adjacentPage(cur, 1));
+      break;
     case 'Home':
       if (readerMode === 'double') break;
       e.preventDefault(); gotoPage(pageAtPosition(0)); break;
@@ -221,14 +291,14 @@ document.addEventListener('keydown', function(e) {
       else openReaderGrid();
       break;
     case 'd': case 'D':
-      if (readerMode === 'double') {
+      if (isDoubleMode()) {
         e.preventDefault();
         changeReaderDirection(readingDirection === 'ltr' ? 'rtl' : 'ltr');
       }
       break;
     case 'm': case 'M':
       e.preventDefault();
-      setReaderMode(readerMode === 'scroll' ? 'single' : (readerMode === 'single' ? 'double' : 'scroll'));
+      cycleReaderMode();
       break;
     case 'h': case 'H':
       e.preventDefault();
@@ -282,7 +352,7 @@ function hideDocumentScrollProgress() {
 }
 
 function canShowDocumentScrollProgress() {
-  if (!scrollProgressIndicator || readerMode === 'single' || !desktopToolbarQuery.matches) return false;
+  if (!scrollProgressIndicator || isPagedMode() || !desktopToolbarQuery.matches) return false;
   return document.documentElement.scrollHeight - window.innerHeight > 1;
 }
 
@@ -341,7 +411,7 @@ window.addEventListener('scroll', function() {
     });
   }
   // Automatic layout shifts on open must not replace the saved reading position.
-  if (readerMode === 'single' || !readerHasInteracted) return;
+  if (isPagedMode() || !readerHasInteracted) return;
   if (saveTimer) return;
   saveTimer = setTimeout(function() {
     saveTimer = null;
@@ -431,8 +501,14 @@ function initializeReader() {
     readerMode = JmvPrefs.get('readerMode');
     readingDirection = JmvPrefs.get('readingDirection');
     doubleWidthScale = JmvPrefs.get('doubleWidthScale');
+    doublePagedScale = JmvPrefs.get('doublePagedScale');
   }
   readerInitialized = true;
+  if (typeof initReaderUpgradePreferences === 'function') initReaderUpgradePreferences();
+  if (readerConfig && readerConfig.archiveLocked) {
+    updateDocumentScrollProgress(false);
+    return;
+  }
   entryPageIndex = resolveEntryPage();
   if (readerEntry.has('image') && entryPageIndex < 0 && window.toast) toast('这张图片已不在本册中', 'warning');
   activePageIndex = entryPageIndex >= 0 ? entryPageIndex : 0;

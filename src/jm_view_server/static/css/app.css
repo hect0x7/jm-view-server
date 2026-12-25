@@ -31,6 +31,9 @@
   --text-secondary: #5b6070;
   --text-muted: #9aa0ae;
   --text-on-brand: #ffffff;
+  --card-author-ink: #4c46d6;
+  --card-tag-bg: #e9ecf2;
+  --card-tag-ink: #474d5c;
 
   /* 线条 */
   --border: #e4e7ec;
@@ -107,6 +110,9 @@
     --text-secondary: #b4bac9;
     --text-muted: #8d95ab;
     --text-on-brand: #ffffff;
+    --card-author-ink: #9e9eff;
+    --card-tag-bg: #252938;
+    --card-tag-ink: #c2c8d8;
 
     --border: #262a38;
     --border-strong: #333849;
@@ -145,6 +151,9 @@
   --text-secondary: #b4bac9;
   --text-muted: #8d95ab;
   --text-on-brand: #ffffff;
+  --card-author-ink: #9e9eff;
+  --card-tag-bg: #252938;
+  --card-tag-ink: #c2c8d8;
 
   --border: #262a38;
   --border-strong: #333849;

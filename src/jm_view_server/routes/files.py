@@ -2,9 +2,25 @@ import os
 from urllib.parse import quote
 
 from .. import common
-from flask import abort, jsonify, redirect, render_template, request, Response
+from flask import abort, jsonify, redirect, render_template, request, Response, send_file
 from send2trash import send2trash
 
+from ..archives import (
+    ARCHIVE_READONLY_ERROR,
+    ArchiveError,
+    ArchiveInvalidError,
+    ArchivePasswordRequiredError,
+    ArchivePasswordStoreError,
+    ArchiveWrongPasswordError,
+    InvalidArchivePathError,
+    archive_manager,
+    is_archive_file,
+    is_virtual_archive_path,
+    join_virtual_path,
+    parse_archive_path,
+    resolve_archive_navigation_path,
+    split_virtual_path,
+)
 from ..driver import get_lan_ip
 from ..metadata import attach_episode_local_paths
 
@@ -30,9 +46,10 @@ def is_protected_data_path(path_str) -> bool:
         os.path.normcase(data_abs),
         os.path.normcase(os.path.realpath(data_abs)),
     }
-    raw_variants = [path_str, os.path.expanduser(path_str)]
+    raw_path = path_str.split('::', 1)[0] if '::' in path_str else path_str
+    raw_variants = [raw_path, os.path.expanduser(raw_path)]
     if os.name == 'nt':
-        raw_variants.append(_win_strip_trailing_dots_spaces(path_str))
+        raw_variants.append(_win_strip_trailing_dots_spaces(raw_path))
     candidates = set()
     for item in raw_variants:
         abs_item = os.path.abspath(item)
@@ -63,16 +80,30 @@ class FileRoutesMixin:
         path = request.args.get('path', None)
         if path is None:
             path = self.file_manager.default_path
+        path = resolve_archive_navigation_path(path)
         if is_protected_data_path(path):
             return abort(403)
 
-        path = os.path.abspath(path)
-        if is_protected_data_path(path):
-            return abort(403)
-        path = common.fix_filepath(path)
+        try:
+            parsed_archive = parse_archive_path(path)
+        except InvalidArchivePathError:
+            return abort(400)
 
-        if common.file_not_exists(path):
-            return abort(404)
+        if parsed_archive is not None:
+            archive_path, inner_path = parsed_archive
+            if is_protected_data_path(archive_path):
+                return abort(403)
+            path = join_virtual_path(archive_path, inner_path)
+        else:
+            if is_virtual_archive_path(path):
+                return abort(404)
+            path = os.path.abspath(path)
+            if is_protected_data_path(path):
+                return abort(403)
+            path = common.fix_filepath(path)
+
+            if common.file_not_exists(path):
+                return abort(404)
 
         display_host = self.get_display_host(get_lan_ip)
         port = self.extra.get('port', self.DEFAULT_PORT)
@@ -83,8 +114,8 @@ class FileRoutesMixin:
                                    'drivers': self.file_manager.DRIVERS_LIST,
                                    'lan_ip': display_host,
                                    'port': port,
-                                   'server_addr': f'{display_host}:{port}',
-                                   'lan_url': f'http://{display_host}:{port}',
+                                   'server_addr': self.format_server_addr(display_host, port),
+                                   'lan_url': self.format_http_url(display_host, port),
                                },
                                randomArg=self.url_random_arg())
 
@@ -95,10 +126,78 @@ class FileRoutesMixin:
         if not self.verify():
             return abort(403)
 
-        path = request.args.get('path', self.file_manager.default_path)
-        if is_protected_data_path(path):
+        raw_path = request.args.get('path', self.file_manager.default_path)
+        raw_path = resolve_archive_navigation_path(raw_path)
+        if is_protected_data_path(raw_path):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
-        path = os.path.abspath(path)
+
+        try:
+            parsed_archive = parse_archive_path(raw_path)
+        except InvalidArchivePathError:
+            return jsonify({'error': '无效的压缩包路径'}), 400
+
+        if parsed_archive is not None:
+            archive_path, inner_path = parsed_archive
+            if is_protected_data_path(archive_path):
+                return jsonify({'error': _DATA_DIR_DENIED}), 403
+            canonical_path = join_virtual_path(archive_path, inner_path)
+            archive_name = os.path.basename(archive_path)
+            try:
+                index = archive_manager.get_index(archive_path)
+            except ArchiveError:
+                return jsonify({'error': '无法读取压缩包，文件可能已损坏'}), 400
+
+            locked = archive_manager.is_locked(archive_path)
+            if locked:
+                return jsonify({
+                    'currentPath': canonical_path,
+                    'files': [],
+                    'default_sort_field': 'name',
+                    'default_sort_dir': 'asc',
+                    'currentMeta': None,
+                    'currentCanJmView': False,
+                    'currentDirImageCount': 0,
+                    'isArchive': True,
+                    'isReadOnly': True,
+                    'archiveLocked': True,
+                    'archivePath': archive_path,
+                    'archiveName': archive_name,
+                    'archiveHasPassword': False,
+                    'archiveHasRememberedPassword': False,
+                })
+
+            if inner_path not in index.dirs:
+                return jsonify({'error': 'Path not found'}), 404
+
+            files_data, default_sort_field, default_sort_dir = self.file_manager.get_files_data_with_sort(
+                canonical_path, update_current=False
+            )
+            current_meta = attach_episode_local_paths(
+                self.file_manager.metadata_store.read_dir_metadata(canonical_path),
+                canonical_path,
+                metadata_store=self.file_manager.metadata_store,
+            )
+            return jsonify({
+                'currentPath': canonical_path,
+                'files': files_data,
+                'default_sort_field': default_sort_field,
+                'default_sort_dir': default_sort_dir,
+                'currentMeta': current_meta,
+                'currentCanJmView': self.file_manager.check_dir_can_open_jm_view(canonical_path),
+                'currentDirImageCount': self.file_manager.count_dir_images(canonical_path),
+                'isArchive': True,
+                'isReadOnly': True,
+                'archiveLocked': False,
+                'archivePath': archive_path,
+                'archiveName': archive_name,
+                'archiveHasPassword': archive_manager.has_password(archive_path),
+                'archiveHasRememberedPassword': archive_manager.has_remembered_password(archive_path),
+            })
+
+        if is_virtual_archive_path(raw_path):
+            return jsonify({'error': 'Path not found'}), 404
+
+        path = os.path.abspath(raw_path)
         if is_protected_data_path(path):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
         path = common.fix_filepath(path)
@@ -122,6 +221,13 @@ class FileRoutesMixin:
             'currentMeta': current_meta,
             'currentCanJmView': self.file_manager.check_dir_can_open_jm_view(path),
             'currentDirImageCount': self.file_manager.count_dir_images(path),
+            'isArchive': False,
+            'isReadOnly': False,
+            'archiveLocked': False,
+            'archivePath': '',
+            'archiveName': '',
+            'archiveHasPassword': False,
+            'archiveHasRememberedPassword': False,
         })
 
     def api_album_images(self):
@@ -136,6 +242,46 @@ class FileRoutesMixin:
             return jsonify({'error': 'Path required'}), 400
         if is_protected_data_path(path):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
+
+        try:
+            parsed_archive = parse_archive_path(path)
+        except InvalidArchivePathError:
+            return jsonify({'error': '无效的压缩包路径'}), 400
+
+        if parsed_archive is not None:
+            archive_path, inner_path = parsed_archive
+            if is_protected_data_path(archive_path):
+                return jsonify({'error': _DATA_DIR_DENIED}), 403
+            archive_name = os.path.basename(archive_path)
+            try:
+                index = archive_manager.get_index(archive_path)
+            except ArchiveError:
+                return jsonify({'error': '无法读取压缩包'}), 400
+            if archive_manager.is_locked(archive_path):
+                return jsonify({
+                    'error': '压缩包已加密，请先解锁',
+                    'code': 'ARCHIVE_LOCKED',
+                    'archivePath': archive_path,
+                    'archiveName': archive_name,
+                }), 403
+            if inner_path in index.entries_by_path:
+                inner_path = index.entries_by_path[inner_path].parent_dir
+            if inner_path not in index.dirs:
+                return jsonify({'error': 'Path not found'}), 404
+            target_path = join_virtual_path(archive_path, inner_path)
+            if not self.file_manager.check_dir_can_open_jm_view(target_path):
+                first_readable = self.file_manager.find_first_readable_archive_dir(archive_path, inner_path)
+                if first_readable:
+                    target_path = first_readable
+            images = self.file_manager.get_jm_view_images(target_path)
+            return jsonify({
+                'title': self.file_manager._entry_basename(target_path),
+                'images': images,
+                'metadata': self.file_manager.metadata_store.read_dir_metadata(target_path),
+            })
+
+        if is_virtual_archive_path(path):
+            return jsonify({'error': 'Path not found'}), 404
 
         path = os.path.abspath(path)
         if is_protected_data_path(path):
@@ -162,8 +308,96 @@ class FileRoutesMixin:
            return jsonify({'error': 'Path required'}), 400
         if is_protected_data_path(path):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
+        if is_virtual_archive_path(path):
+            return jsonify({'error': ARCHIVE_READONLY_ERROR}), 400
 
         return self.open_directory(path) or jsonify({'status': 'ok'})
+
+    def api_archive_unlock(self):
+        """API: 校验密码并解锁加密压缩包，按需持久化记忆。"""
+        if not self.verify():
+            return abort(403)
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            body = {
+                'path': request.values.get('path'),
+                'password': request.values.get('password'),
+                'remember': request.values.get('remember', 'true'),
+            }
+
+        raw_path = body.get('path')
+        password = body.get('password')
+        raw_remember = body.get('remember', True)
+        if isinstance(raw_remember, str):
+            remember = raw_remember.strip().lower() not in ('0', 'false', 'no', 'off', '')
+        else:
+            remember = bool(raw_remember)
+
+        if not isinstance(raw_path, str) or not raw_path.strip() or '\x00' in raw_path:
+            return jsonify({'error': '需要有效的压缩包路径'}), 400
+        if is_protected_data_path(raw_path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
+        if not isinstance(password, str) or password == '':
+            return jsonify({'error': '请输入解压密码', 'code': 'PASSWORD_REQUIRED'}), 400
+
+        try:
+            parsed = parse_archive_path(raw_path)
+        except InvalidArchivePathError:
+            return jsonify({'error': '无效的压缩包路径'}), 400
+        if parsed is None:
+            return jsonify({'error': '压缩包不存在'}), 404
+
+        archive_path, _ = parsed
+        if is_protected_data_path(archive_path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
+
+        try:
+            remembered = archive_manager.unlock_archive(archive_path, password, remember=remember)
+        except ArchiveWrongPasswordError:
+            return jsonify({'error': '密码错误，请重试', 'code': 'WRONG_PASSWORD'}), 400
+        except (ArchiveInvalidError, ArchiveError) as exc:
+            if isinstance(exc, ArchivePasswordStoreError):
+                return jsonify({'error': str(exc), 'code': 'PASSWORD_STORE_ERROR'}), 500
+            return jsonify({'error': f'无法解锁压缩包: {exc}', 'code': 'INVALID_ARCHIVE'}), 400
+
+        self.file_manager.metadata_store.invalidate(archive_path)
+        return jsonify({
+            'status': 'ok',
+            'remembered': remembered,
+            'archivePath': archive_path,
+        })
+
+    def api_archive_forget(self):
+        """API: 清除指定压缩包的记忆密码与会话解锁态。"""
+        if not self.verify():
+            return abort(403)
+
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            body = {'path': request.values.get('path')}
+
+        raw_path = body.get('path')
+        if not isinstance(raw_path, str) or not raw_path.strip() or '\x00' in raw_path:
+            return jsonify({'error': '需要有效的压缩包路径'}), 400
+        if is_protected_data_path(raw_path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
+
+        try:
+            archive_path, _, _ = split_virtual_path(raw_path)
+        except InvalidArchivePathError:
+            return jsonify({'error': '无效的压缩包路径'}), 400
+        archive_path = os.path.abspath(archive_path).replace('\\', '/')
+        if is_protected_data_path(archive_path):
+            return jsonify({'error': _DATA_DIR_DENIED}), 403
+
+        try:
+            archive_manager.forget_password(archive_path)
+        except ArchivePasswordStoreError as exc:
+            return jsonify({'error': str(exc), 'code': 'PASSWORD_STORE_ERROR'}), 500
+
+        self.file_manager.metadata_store.invalidate(archive_path)
+        return jsonify({'status': 'ok', 'archivePath': archive_path})
 
     # ===== 安全护栏（写操作复用） =====
 
@@ -171,8 +405,11 @@ class FileRoutesMixin:
         """
         写操作（删除/重命名/移动/新建）通用安全护栏。
         返回规范化后的绝对路径；若命中危险规则则返回 (None, (错误消息, 状态码))。
-        护栏：禁盘符根、禁默认共享根本身、禁 Windows 关键系统目录。
+        护栏：禁压缩包内部虚拟路径、禁盘符根、禁默认共享根本身、禁 Windows 关键系统目录。
         """
+        if is_virtual_archive_path(path):
+            return None, (ARCHIVE_READONLY_ERROR, 403)
+
         path_abs = os.path.realpath(os.path.abspath(path))
         path_norm = os.path.normcase(path_abs)
 
@@ -253,6 +490,9 @@ class FileRoutesMixin:
 
         try:
             self._recycle_path(path_abs)
+            if path_abs.lower().endswith(('.zip', '.cbz')):
+                archive_manager.invalidate(path_abs)
+                self.file_manager.metadata_store.invalidate(path_abs)
             return jsonify({'status': 'ok'})
         except Exception as e:
             return jsonify({'error': f'移入回收站失败: {e}'}), 500
@@ -276,6 +516,18 @@ class FileRoutesMixin:
             return jsonify({'error': 'Path required'}), 400
         if is_protected_data_path(path):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
+        if is_virtual_archive_path(path):
+            return jsonify({'error': ARCHIVE_READONLY_ERROR}), 400
+        if is_archive_file(path):
+            archive_abs = os.path.realpath(os.path.abspath(path))
+            if is_protected_data_path(archive_abs):
+                return jsonify({'error': _DATA_DIR_DENIED}), 403
+            return send_file(
+                archive_abs,
+                mimetype='application/zip',
+                as_attachment=True,
+                download_name=os.path.basename(archive_abs),
+            )
 
         path_abs = os.path.realpath(os.path.abspath(path))
         if is_protected_data_path(path_abs):
@@ -340,30 +592,27 @@ class FileRoutesMixin:
                 headers={'Content-Disposition': f'attachment; filename="{quote(zip_name)}"'},
             )
 
-        # 大目录：写系统临时文件，send_file 后清理
+        # 大目录：写匿名临时文件，流关闭后自动释放删除（避免 Windows 句柄占用导致残留）
         import tempfile
-        from flask import send_file, after_this_request
-        fd, tmp_path = tempfile.mkstemp(suffix='.zip')
-        os.close(fd)
-        with zipfile.ZipFile(tmp_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-            added = _write_images(zf)
+        tmp_file = tempfile.TemporaryFile()
+        try:
+            with zipfile.ZipFile(tmp_file, 'w', zipfile.ZIP_DEFLATED) as zf:
+                added = _write_images(zf)
+        except Exception:
+            tmp_file.close()
+            raise
         if not added:
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
+            tmp_file.close()
             return jsonify({'error': '没有可读取的图片（可能无权限或文件损坏）'}), 422
 
-        @after_this_request
-        def _cleanup(response):
-            try:
-                os.remove(tmp_path)
-            except OSError:
-                pass
-            return response
-
-        return send_file(tmp_path, mimetype='application/zip',
-                         as_attachment=True, download_name=zip_name)
+        tmp_file.seek(0)
+        return send_file(
+            tmp_file,
+            mimetype='application/zip',
+            as_attachment=True,
+            download_name=zip_name,
+            conditional=False,
+        )
 
     def api_rename(self):
         """[New] API: 同目录重命名。body: path, new_name"""
@@ -390,6 +639,10 @@ class FileRoutesMixin:
             return jsonify({'error': 'Target name already exists'}), 409
         try:
             os.rename(path_abs, dst)
+            if path_abs.lower().endswith(('.zip', '.cbz')) or dst.lower().endswith(('.zip', '.cbz')):
+                archive_manager.invalidate(path_abs)
+                archive_manager.invalidate(dst)
+                self.file_manager.metadata_store.invalidate(path_abs)
             return jsonify({'status': 'ok', 'path': dst})
         except Exception as e:
             return jsonify({'error': f'Rename failed: {e}'}), 500
@@ -408,6 +661,8 @@ class FileRoutesMixin:
 
         if is_protected_data_path(parent):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
+        if is_virtual_archive_path(parent) or is_archive_file(parent):
+            return jsonify({'error': ARCHIVE_READONLY_ERROR}), 403
         parent_abs = os.path.realpath(os.path.abspath(parent))
         if is_protected_data_path(parent_abs):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
@@ -440,6 +695,8 @@ class FileRoutesMixin:
             return jsonify({'error': err[0]}), err[1]
         if is_protected_data_path(dst_dir):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
+        if is_virtual_archive_path(dst_dir) or is_archive_file(dst_dir):
+            return jsonify({'error': ARCHIVE_READONLY_ERROR}), 403
         dst_dir_abs = os.path.realpath(os.path.abspath(dst_dir))
         dst_target = os.path.join(dst_dir_abs, os.path.basename(src_abs))
         if is_protected_data_path(dst_dir_abs) or is_protected_data_path(dst_target):
@@ -452,6 +709,9 @@ class FileRoutesMixin:
         try:
             import shutil
             shutil.move(src_abs, dst_dir_abs)
+            if src_abs.lower().endswith(('.zip', '.cbz')):
+                archive_manager.invalidate(src_abs)
+                self.file_manager.metadata_store.invalidate(src_abs)
             return jsonify({'status': 'ok',
                             'path': os.path.join(dst_dir_abs, os.path.basename(src_abs))})
         except Exception as e:
@@ -479,6 +739,8 @@ class FileRoutesMixin:
             paths = [line.strip() for line in raw.splitlines() if line.strip()]
         if any(is_protected_data_path(p) for p in paths):
             return jsonify({'error': _DATA_DIR_DENIED}), 403
+        if any(is_virtual_archive_path(p) for p in paths):
+            return jsonify({'error': ARCHIVE_READONLY_ERROR}), 403
 
         succeeded, failed = [], []
         for p in paths:

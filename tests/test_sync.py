@@ -300,3 +300,14 @@ def test_invalid_policy_revision_is_not_migrated(server, version):
     server.sync_manager.data_file.write_text(original, encoding='utf-8')
     assert client.get('/api/sync/config').status_code == 500
     assert server.sync_manager.data_file.read_text(encoding='utf-8') == original
+
+
+def test_sync_accepts_double_paged_reader_mode(server, tmp_path):
+    client = server.app.test_client()
+    enable(client, readerMode=True)
+    lib_dir = tmp_path / 'library'
+    mode_change = {'key': 'preference:readerMode', 'value': 'double_paged', 'base_revision': 0}
+    res = post(client, change(lib_dir), mode_change)
+    assert res.status_code == 200
+    assert res.json['entries']['preference:readerMode']['value'] == 'double_paged'
+    assert client.get('/api/sync/state').json['entries']['preference:readerMode']['value'] == 'double_paged'

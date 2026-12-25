@@ -29,8 +29,9 @@ body.reader-header-visible .stream.reader-single-mode {
   scrollbar-gutter: stable both-edges;
 }
 .stream.reader-single-mode .scramble-page.is-active { display: flex; position: relative; }
-.stream.reader-single-mode .scramble-page.is-active:has(> .page-img[data-image-state="loading"])::after,
-.stream.reader-single-mode .scramble-page.is-active:has(> .page-img[data-image-state="queued"])::after {
+.stream.reader-single-mode:not(.reader-single-custom) .scramble-page.is-active { container-type: size; }
+.stream.reader-single-mode .scramble-page.is-active:has(.page-img[data-image-state="loading"])::after,
+.stream.reader-single-mode .scramble-page.is-active:has(.page-img[data-image-state="queued"])::after {
   content: '';
   position: absolute; top: 50%; left: 50%;
   width: 28px; height: 28px; margin: -14px 0 0 -14px;
@@ -42,8 +43,8 @@ body.reader-header-visible .stream.reader-single-mode {
 }
 @keyframes readerSingleSpin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .stream.reader-single-mode .scramble-page.is-active:has(> .page-img[data-image-state="loading"])::after,
-  .stream.reader-single-mode .scramble-page.is-active:has(> .page-img[data-image-state="queued"])::after {
+  .stream.reader-single-mode .scramble-page.is-active:has(.page-img[data-image-state="loading"])::after,
+  .stream.reader-single-mode .scramble-page.is-active:has(.page-img[data-image-state="queued"])::after {
     animation: none;
     border-color: color-mix(in srgb, var(--brand) 55%, var(--border));
   }
@@ -176,4 +177,178 @@ body.reader-double {
   color: #fff;
   border-color: var(--brand);
   transform: scale(1.03);
+}
+
+/* 双页翻页模式（double_paged）：视口贴合单屏对开，不产生竖向页面滚动 */
+body.reader-double-paged {
+  overflow: hidden;
+  background: var(--bg);
+}
+.stream.reader-double-paged-mode {
+  --reader-double-paged-scale: 100;
+  width: 100%;
+  max-width: none !important;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0 auto;
+  padding: 8px max(8px, env(safe-area-inset-right, 0px)) 68px max(8px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr);
+  align-items: center;
+  justify-items: center;
+  column-gap: 0;
+  row-gap: 0;
+  overflow: hidden;
+  direction: ltr;
+}
+body.reader-progress-hidden .stream.reader-double-paged-mode {
+  padding-bottom: 8px;
+}
+body.reader-header-visible .stream.reader-double-paged-mode {
+  height: calc(100vh - var(--reader-header-height));
+  height: calc(100dvh - var(--reader-header-height));
+}
+.stream.reader-double-paged-mode > .scramble-page,
+.stream.reader-double-paged-mode > .reader-double-blank {
+  display: none;
+}
+.stream.reader-double-paged-mode > .scramble-page.is-double-current {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-row: 1;
+  grid-column: var(--reader-double-column, auto);
+  align-items: center;
+  overflow: hidden;
+  cursor: ew-resize;
+  container-type: size;
+}
+.stream.reader-double-paged-mode > .scramble-page.is-double-current.is-double-left {
+  justify-content: flex-end;
+}
+.stream.reader-double-paged-mode > .scramble-page.is-double-current.is-double-right {
+  justify-content: flex-start;
+}
+.stream.reader-double-paged-mode > .scramble-page.is-double-current.is-double-wide,
+.stream.reader-double-paged-mode > .scramble-page.is-double-current[data-double-wide="true"] {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+.stream.reader-double-paged-mode > .scramble-page.is-double-current:has(.page-img[data-image-state="loading"])::after,
+.stream.reader-double-paged-mode > .scramble-page.is-double-current:has(.page-img[data-image-state="queued"])::after {
+  content: '';
+  position: absolute; top: 50%; left: 50%;
+  width: 28px; height: 28px; margin: -14px 0 0 -14px;
+  border-radius: 50%;
+  border: 2.5px solid color-mix(in srgb, var(--brand) 25%, var(--border));
+  border-top-color: var(--brand);
+  animation: readerSingleSpin .75s linear infinite;
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .stream.reader-double-paged-mode > .scramble-page.is-double-current:has(.page-img[data-image-state="loading"])::after,
+  .stream.reader-double-paged-mode > .scramble-page.is-double-current:has(.page-img[data-image-state="queued"])::after {
+    animation: none;
+    border-color: color-mix(in srgb, var(--brand) 55%, var(--border));
+  }
+}
+.stream.reader-double-paged-mode > .scramble-page.is-double-current .page-img {
+  width: auto;
+  height: auto;
+  min-height: 0;
+  max-width: calc(var(--reader-double-paged-scale, 100) * 1%);
+  max-height: calc(var(--reader-double-paged-scale, 100) * 1%);
+  object-fit: contain;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.stream.reader-double-paged-mode > .reader-double-blank.is-double-current {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  grid-row: 1;
+  grid-column: var(--reader-double-column, auto);
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+.stream.reader-double-paged-mode > .reader-double-blank.is-double-current.is-inserted {
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(360px, 86%);
+  max-height: 82%;
+  padding: 24px 16px;
+  border: 1.5px dashed color-mix(in srgb, var(--brand) 42%, var(--border));
+  border-radius: var(--r-lg);
+  background: color-mix(in srgb, var(--brand) 5%, var(--bg-elevated));
+  color: var(--text-secondary);
+  text-align: center;
+  box-sizing: border-box;
+}
+@media (max-width: 860px), (pointer: coarse) {
+  .reader-double-blank-remove,
+  .stream.reader-double-paged-mode .reader-double-blank-remove {
+    min-height: 44px;
+    padding: 8px 14px;
+  }
+}
+
+/* 非破坏性自动切白边裁剪容器（全模式适配，关闭开关瞬间还原） */
+.jmv-trim-frame {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: var(--jmv-trim-ratio, auto);
+  margin: 0 auto;
+  background: var(--bg-sunken);
+}
+.jmv-trim-frame > .page-img.jmv-trimmed-img {
+  position: absolute !important;
+  top: var(--jmv-trim-offset-y, 0%) !important;
+  left: var(--jmv-trim-offset-x, 0%) !important;
+  width: var(--jmv-trim-scale-x, 100%) !important;
+  height: var(--jmv-trim-scale-y, 100%) !important;
+  max-width: none !important;
+  max-height: none !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  object-fit: fill !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+.stream.reader-single-mode:not(.reader-single-custom) .jmv-trim-frame {
+  width: min(100cqw, calc(100cqh * var(--jmv-trim-ratio, 0.7)));
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+}
+.stream.reader-single-mode.reader-single-custom .jmv-trim-frame {
+  width: min(var(--reader-custom-width, 800px), 100%);
+  margin: 0 auto;
+}
+.stream.reader-double-mode .jmv-trim-frame {
+  width: 100%;
+  border-radius: 0;
+  box-shadow: none;
+}
+.stream.reader-double-paged-mode > .scramble-page.is-double-current .jmv-trim-frame {
+  width: min(
+    calc(var(--reader-double-paged-scale, 100) * 1cqw),
+    calc(var(--reader-double-paged-scale, 100) * 1cqh * var(--jmv-trim-ratio, 0.7))
+  );
+  height: auto;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
 }

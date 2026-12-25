@@ -210,7 +210,7 @@ function applySequenceToDOM(options) {
   if (!options.blanksOnly) applyReaderPageOrder();
 
   // 2. 双页模式下重新构建双页组
-  if (readerMode === 'double') {
+  if (readerMode === 'double' || readerMode === 'double_paged') {
     rebuildDoubleGroups(activePageIndex, { scroll: false });
   } else if (readerInitialized) {
     updateProgress(currentPageIdx());
@@ -258,12 +258,13 @@ var doubleWidthScaleRange = document.getElementById('doubleWidthScaleRange');
 var doubleWidthScaleValue = document.getElementById('doubleWidthScaleValue');
 
 function syncSizeControls() {
-  var isDouble = readerMode === 'double';
+  var isDouble = readerMode === 'double' || readerMode === 'double_paged';
+  var activeScale = readerMode === 'double_paged' ? doublePagedScale : doubleWidthScale;
   if (sizeRangeControl) sizeRangeControl.hidden = isDouble;
   if (doubleWidthScaleControl) doubleWidthScaleControl.hidden = !isDouble;
-  if (doubleWidthScaleRange) doubleWidthScaleRange.value = String(doubleWidthScale);
+  if (doubleWidthScaleRange) doubleWidthScaleRange.value = String(activeScale);
   if (doubleWidthScaleValue) {
-    doubleWidthScaleValue.textContent = formatDoubleWidthScale(doubleWidthScale);
+    doubleWidthScaleValue.textContent = formatDoubleWidthScale(activeScale);
     doubleWidthScaleValue.hidden = !isDouble;
   }
   if (doubleWidthScaleRange && doubleWidthScaleValue) {
@@ -292,6 +293,17 @@ function applyDoubleWidthScale(value, persist) {
   restoreReaderViewport(viewportSnapshot);
 }
 
+function applyDoublePagedScale(value, persist) {
+  var parsedScale = parseInt(value, 10);
+  doublePagedScale = Math.max(50, Math.min(100, isNaN(parsedScale) ? 100 : parsedScale));
+  stream.style.setProperty('--reader-double-paged-scale', String(doublePagedScale));
+  syncSizeControls();
+  if (persist) {
+    if (window.JmvPrefs) JmvPrefs.set('doublePagedScale', doublePagedScale);
+    else try { localStorage.setItem('jmv-double-paged-scale', String(doublePagedScale)); } catch (e) {}
+  }
+}
+
 function applySingleFit(mode, persist) {
   singleFit = mode === 'custom' ? 'custom' : 'contain';
   stream.classList.toggle('reader-single-custom', singleFit === 'custom');
@@ -307,6 +319,7 @@ function applyImageSize(val, isInit) {
   var v = Math.max(300, Math.min(1600, parseInt(val, 10) || 800));
 
   var isScroll = readerMode === 'scroll';
+  var isDouble = readerMode === 'double' || readerMode === 'double_paged';
   var widthPreference = isScroll ? 'scrollImageSize' : 'imageSize';
   if (!isInit && isScroll && window.JmvPrefs) JmvPrefs.set('scrollFit', 'custom');
   var automaticScrollWidth = isScroll && window.JmvPrefs && JmvPrefs.get('scrollFit') === 'window';
@@ -316,11 +329,11 @@ function applyImageSize(val, isInit) {
   // 同步滑块及文字显示
   if (sizeRange) sizeRange.value = String(v);
 
-  if (readerMode !== 'double') {
+  if (!isDouble) {
     if (window.JmvPrefs) JmvPrefs.set(widthPreference, v);
     else try { localStorage.setItem(isScroll ? 'jmv-scroll-image-size' : 'jmv-img-custom-size', String(v)); } catch (e) {}
   }
-  if (!isInit && !isScroll) applySingleFit('custom', true);
+  if (!isInit && !isScroll && !isDouble) applySingleFit('custom', true);
   else syncSizeControls();
   restoreReaderViewport(viewportSnapshot);
 }
@@ -337,7 +350,8 @@ if (sizeRange) {
 if (doubleWidthScaleRange) {
   doubleWidthScaleRange.addEventListener('input', function(e) {
     e.stopPropagation();
-    applyDoubleWidthScale(doubleWidthScaleRange.value, true);
+    if (readerMode === 'double_paged') applyDoublePagedScale(doubleWidthScaleRange.value, true);
+    else applyDoubleWidthScale(doubleWidthScaleRange.value, true);
   });
   doubleWidthScaleRange.addEventListener('dblclick', function(e) { e.stopPropagation(); });
   doubleWidthScaleRange.addEventListener('touchstart', function(e) { e.stopPropagation(); }, {passive:true});
@@ -352,7 +366,14 @@ if (sizeReset) {
         applyDoubleWidthScale(98, true);
       });
       if (window.toast) {
-        toast('双页画面比例已恢复为 98%', 'success');
+        toast('双页下拉画面比例已恢复为 98%', 'success');
+      }
+      return;
+    }
+    if (readerMode === 'double_paged') {
+      applyDoublePagedScale(100, true);
+      if (window.toast) {
+        toast('双页翻页画面比例已恢复为 100%', 'success');
       }
       return;
     }
@@ -373,7 +394,92 @@ if (sizeReset) {
   applyImageSize(saved, true);
   applySingleFit(singleFit, false);
   applyDoubleWidthScale(doubleWidthScale, false);
+  applyDoublePagedScale(doublePagedScale, false);
 })();
+
+// ---------- 阅读增强设置：自动切白边 / 预加载页数 / 蓝牙翻页器 ----------
+var tAutoTrim = document.getElementById('tAutoTrim');
+
+function applyAutoTrim(on, persist) {
+  var active = !!on;
+  if (tAutoTrim) {
+    tAutoTrim.classList.toggle('active', active);
+    tAutoTrim.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+  if (window.JmvAutoTrim) JmvAutoTrim.setEnabled(active);
+  if (persist === false) return;
+  if (window.JmvPrefs) JmvPrefs.set('autoTrimMargin', active);
+  else try { localStorage.setItem('jmv-auto-trim', active ? '1' : '0'); } catch (e) {}
+}
+
+function applyPreloadCount(value, persist, options) {
+  var raw = String(value == null || value === '' ? 'auto' : value);
+  var allowed = ['auto', '2', '4', '6', '10', '20'];
+  var normalized = allowed.indexOf(raw) >= 0 ? raw : 'auto';
+  if (window.JmvImageLoader && typeof JmvImageLoader.setPreloadCount === 'function') {
+    JmvImageLoader.setPreloadCount(normalized, options);
+  }
+  if (persist === false) return;
+  if (window.JmvPrefs) JmvPrefs.set('preloadCount', normalized);
+  else try { localStorage.setItem('jmv-preload-count', normalized); } catch (e) {}
+}
+
+function applyBtPagerMode(on, persist) {
+  var active = !!on;
+  if (window.JmvReaderInput) JmvReaderInput.setBtPagerMode(active);
+  if (persist === false) return;
+  if (window.JmvPrefs) JmvPrefs.set('btPagerMode', active);
+  else try { localStorage.setItem('jmv-bt-pager-mode', active ? '1' : '0'); } catch (e) {}
+}
+
+function applyBtPagerReverse(on, persist) {
+  var active = !!on;
+  if (window.JmvReaderInput) JmvReaderInput.setBtPagerReverse(active);
+  if (persist === false) return;
+  if (window.JmvPrefs) JmvPrefs.set('btPagerReverse', active);
+  else try { localStorage.setItem('jmv-bt-pager-reverse', active ? '1' : '0'); } catch (e) {}
+}
+
+function initReaderUpgradePreferences() {
+  var autoTrim = window.JmvPrefs ? JmvPrefs.get('autoTrimMargin') : (localStorage.getItem('jmv-auto-trim') === '1');
+  var preload = window.JmvPrefs ? JmvPrefs.get('preloadCount') : (localStorage.getItem('jmv-preload-count') || 'auto');
+  var btPager = window.JmvPrefs ? JmvPrefs.get('btPagerMode') : (localStorage.getItem('jmv-bt-pager-mode') === '1');
+  var btReverse = window.JmvPrefs ? JmvPrefs.get('btPagerReverse') : (localStorage.getItem('jmv-bt-pager-reverse') === '1');
+  applyAutoTrim(autoTrim, false);
+  applyPreloadCount(preload, false, { defer: true });
+  applyBtPagerMode(btPager, false);
+  applyBtPagerReverse(btReverse, false);
+}
+
+if (tAutoTrim) {
+  tAutoTrim.addEventListener('click', function(e) {
+    this.blur();
+    e.stopPropagation();
+    var next = !(window.JmvAutoTrim && JmvAutoTrim.isEnabled());
+    preserveReaderViewport(function() {
+      applyAutoTrim(next, true);
+    });
+    if (window.toast) toast(next ? '已开启自动切白边（不改动原图）' : '已关闭自动切白边', 'success');
+  });
+}
+
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('storage', function(event) {
+    if (!event) return;
+    if (event.key === null || event.key === 'jmv-auto-trim') {
+      applyAutoTrim(window.JmvPrefs ? JmvPrefs.get('autoTrimMargin') : (localStorage.getItem('jmv-auto-trim') === '1'), false);
+    }
+    if (event.key === null || event.key === 'jmv-preload-count') {
+      applyPreloadCount(window.JmvPrefs ? JmvPrefs.get('preloadCount') : (localStorage.getItem('jmv-preload-count') || 'auto'), false);
+    }
+    if (event.key === null || event.key === 'jmv-bt-pager-mode') {
+      applyBtPagerMode(window.JmvPrefs ? JmvPrefs.get('btPagerMode') : (localStorage.getItem('jmv-bt-pager-mode') === '1'), false);
+    }
+    if (event.key === null || event.key === 'jmv-bt-pager-reverse') {
+      applyBtPagerReverse(window.JmvPrefs ? JmvPrefs.get('btPagerReverse') : (localStorage.getItem('jmv-bt-pager-reverse') === '1'), false);
+    }
+  });
+}
 
 // ---------- 自动连播下一本逻辑 ----------
 var NEXT_DIR_PATH = readerConfig.nextDirPath;
@@ -412,7 +518,7 @@ var isCancelledThisTime = false;
 var isLoadingNextAlbum = false;
 
 function checkTouchBottom() {
-  if (!readerInitialized) return;
+  if (!readerInitialized || isPagedMode()) return;
   if (!isAutoNext || !NEXT_DIR_PATH || isCancelledThisTime || isLoadingNextAlbum) return;
 
   var threshold = 80;
@@ -432,6 +538,7 @@ function checkTouchBottom() {
 }
 
 function showJumpCountdown() {
+  if (jumpBar || autoJumpTimer || isLoadingNextAlbum) return;
   countdownSec = AUTO_NEXT_COUNTDOWN_SECONDS;
   isCancelledThisTime = false;
 
@@ -570,7 +677,13 @@ function appendNextAlbumData(res) {
   var startIdx = rawPages.length;
   var newImagesCount = res.images.length;
   var lastPage = pageSequence.slice().reverse().find(function(item) { return item.type === 'page'; });
-  var wasAtPagedEnd = isPagedMode() && lastPage && activePageIndex === lastPage.pageIndex;
+  var wasAtPagedEnd = isPagedMode() && (
+    readerMode === 'double_paged'
+      ? (typeof doubleGroups !== 'undefined' && doubleGroups.length > 0
+          ? activeDoubleGroupIndex === doubleGroups.length - 1
+          : Boolean(lastPage && activePageIndex === lastPage.pageIndex))
+      : Boolean(lastPage && activePageIndex === lastPage.pageIndex)
+  );
 
   // 追加一本本身不算编辑。旧册末尾的手动留白仍归旧册，不能变成下一册的插页。
   if (ALBUM_RANGES.length === 1) ALBUM_RANGES[0].beforeAppend = pageSequence.slice();
@@ -640,7 +753,7 @@ function appendNextAlbumData(res) {
   // Register new images only after all indices and album ranges are available.
   if (window.JmvImageLoader) JmvImageLoader.scan(streamEl);
   if (wasAtPagedEnd) gotoPage(startIdx);
-  else if (readerMode !== 'double') updateProgress(currentPageIdx());
+  else if (readerMode !== 'double' && readerMode !== 'double_paged') updateProgress(currentPageIdx());
 }
 
 // ---------- 图片临时旋转：由图片操作面板选择方向 ----------
@@ -655,4 +768,5 @@ function setImageRotation(img, deg) {
   img.dataset.rotate = String(deg);
   updateImageRotationFit(img);
   img.style.transform = 'rotate(' + deg + 'deg)' + (deg % 180 ? ' scale(var(--reader-rotation-fit, 1))' : '');
+  if (window.JmvAutoTrim) JmvAutoTrim.refreshImage(img);
 }

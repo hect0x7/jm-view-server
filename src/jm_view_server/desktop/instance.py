@@ -136,6 +136,12 @@ def clear_instance(token: Optional[str] = None) -> None:
 
 
 def local_url(port: int, path: str = '/') -> str:
+    try:
+        is_default = int(port) == 80
+    except (TypeError, ValueError):
+        is_default = False
+    if is_default:
+        return 'http://127.0.0.1{}'.format(path)
     return 'http://127.0.0.1:{}{}'.format(port, path)
 
 

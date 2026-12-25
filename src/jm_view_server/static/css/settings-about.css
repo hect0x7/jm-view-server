@@ -8,7 +8,7 @@
 #about .sync-panel-icon { width: 36px; height: 36px; padding: 9px; flex: 0 0 36px; border-radius: 10px; background: var(--brand-soft); color: var(--brand); }
 @container (min-width: 720px) {
   .about-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); }
-  #aboutUpdatePanel, #aboutDesktopPanel, #aboutRemoteNote { grid-column: 1 / -1; }
+  #aboutUpdatePanel, #aboutOpdsPanel, #aboutDesktopPanel, #aboutRemoteNote { grid-column: 1 / -1; }
 }
 
 /* 版本对比：当前 → 最新 + 操作按钮 */
@@ -126,9 +126,70 @@
 #aboutDesktopPanel .about-facts { margin-bottom: 12px; }
 #aboutDesktopPanel .sync-actions + .sync-actions { margin-top: 8px; }
 
+/* 界面语言与颜色模式并排卡 & 阅读设置新增控件 */
+.settings-lang-segment { width: 100%; }
+.settings-sub-switch {
+  padding-left: 14px;
+  border-left: 2px solid color-mix(in srgb, var(--brand) 36%, var(--border));
+}
+.settings-sub-switch[hidden] { display: none; }
+.settings-preload-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+  flex-wrap: wrap;
+}
+.settings-preload-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.settings-preload-meta b {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 14px;
+}
+.settings-preload-meta small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.settings-preload-pills {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  min-width: min(100%, 340px);
+  flex: 0 1 360px;
+}
+.settings-preload-pills button {
+  min-height: 36px;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+}
+.settings-gamepad-note {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
 /* 手机扫码卡片：二维码底板居中 */
 .about-qr-mount { display: grid; justify-items: center; padding: 4px 0 2px; }
 .about-qr-mount .lan-qr-plate { width: 188px; }
+
+/* OPDS 订阅源卡片 */
+#aboutOpdsPanel .about-toggle { margin-top: 0; }
+.about-opds-details[hidden] { display: none; }
+.about-opds-url-row { display: flex; align-items: center; gap: 8px; }
+.about-opds-url { flex: 1; min-width: 0; padding: 8px 10px; font-size: 12.5px; }
+.about-opds-copy { flex-shrink: 0; min-height: 38px; gap: 6px; }
+.about-opds-copy.is-copied { border-color: var(--success); color: var(--success); }
+.about-opds-tips { display: grid; gap: 4px; margin-top: 10px; }
+.about-opds-tips .sync-footnote { margin: 0; }
+.about-opds-readonly { display: flex; align-items: center; gap: 6px; margin: 10px 0 0; }
+.about-opds-readonly .settings-icon { width: 13px; height: 13px; flex: 0 0 13px; }
 
 @media (max-width: 640px) {
   .about-version-actions { width: 100%; margin-left: 0; }
@@ -143,6 +204,12 @@
   .about-facts-stack > div:last-child { grid-column: auto; }
   .about-pip { flex-direction: column; align-items: stretch; }
   .about-pip .btn { width: 100%; min-height: 44px; }
+  .about-opds-url-row { flex-direction: column; align-items: stretch; }
+  .about-opds-copy { width: 100%; min-height: 44px; justify-content: center; }
+  .settings-preload-card { flex-direction: column; align-items: stretch; }
+  .settings-preload-pills { width: 100%; min-width: 0; flex: none; }
+  .settings-preload-pills button { min-height: 44px; }
+  #readerModeSegment.settings-segment-three { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
   .about-progress-bar, #aboutUpdatePanel .sync-status-dot { transition: none !important; animation: none !important; }

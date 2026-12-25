@@ -14,8 +14,9 @@ from .. import runtime
 from ..routes.files import is_protected_data_path
 
 CONFIG_NAME = 'desktop.json'
-DEFAULT_PORT = 8080
-PORT_FALLBACK_SPAN = 20  # 8080 被占用时依次尝试 8081..8099
+DEFAULT_PORT = 80
+FALLBACK_PORT_START = 8080
+PORT_FALLBACK_SPAN = 20  # 80 不可用时回退 8080..8099；其他显式端口从 preferred 起顺延
 
 DEFAULTS = {
     'root': None,
@@ -175,6 +176,14 @@ def _normalize(cfg: dict, *, require_existing_root: bool = True) -> dict:
 
 
 def candidate_ports(preferred: int):
-    """端口候选序列：首选端口起连续 PORT_FALLBACK_SPAN 个（不超过 65535）。"""
+    """端口候选序列。
+
+    首选 80 不可用（被占用或非 root 无权限）时直接回退到 8080..8099，
+    跳过 81..1023 特权端口；其他显式端口保持从 preferred 起连续 PORT_FALLBACK_SPAN 个
+    （不超过 65535）。
+    """
+    if preferred == 80:
+        last = min(65535, FALLBACK_PORT_START + PORT_FALLBACK_SPAN - 1)
+        return [80] + list(range(FALLBACK_PORT_START, last + 1))
     last = min(65535, preferred + PORT_FALLBACK_SPAN - 1)
     return list(range(preferred, last + 1))

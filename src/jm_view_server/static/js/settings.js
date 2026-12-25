@@ -575,24 +575,78 @@ function initSettingsPage() {
     }, { keepFocus: true });
   });
 
-  function renderReaderMode() {
-    var mode = prefs.get('readerMode');
-    selectSegment('readerModeSegment', mode);
-    document.querySelectorAll('[data-reader-panel]').forEach(function(panel) {
-      panel.hidden = panel.getAttribute('data-reader-panel') !== mode;
-    });
-    document.getElementById('readerOptionsTitle').textContent = { scroll: '下拉阅读设置', single: '单页阅读设置', double: '双页阅读设置' }[mode];
-  }
-  bindSegment('readerModeSegment', 'readerMode', renderReaderMode);
-  renderReaderMode();
-  bindSegment('readingDirectionSegment', 'readingDirection');
+  var lastDoubleMode = prefs.get('readerMode') === 'double_paged' ? 'double_paged' : 'double';
+  var readerModeGroup = document.getElementById('readerModeSegment');
+  var doubleStyleGroup = document.getElementById('doubleStyleSegment');
   var doubleWidthScale = document.getElementById('doubleWidthScale');
   var doubleWidthScaleValue = document.getElementById('doubleWidthScaleValue');
-  doubleWidthScale.value = String(prefs.get('doubleWidthScale'));
-  doubleWidthScaleValue.textContent = formatDoubleWidthScale(doubleWidthScale.value);
+  var doubleScaleHelp = document.getElementById('doubleScaleHelp');
+
+  function renderDoubleScale() {
+    var isPaged = prefs.get('readerMode') === 'double_paged';
+    var value = prefs.get(isPaged ? 'doublePagedScale' : 'doubleWidthScale');
+    if (doubleWidthScale) doubleWidthScale.value = String(value);
+    if (doubleWidthScaleValue) doubleWidthScaleValue.textContent = formatDoubleWidthScale(value);
+    if (doubleScaleHelp) {
+      doubleScaleHelp.textContent = isPaged ? '默认 100%，单屏完整贴合视口。' : '默认 98%，100% 为满宽。';
+    }
+  }
+
+  function renderReaderMode() {
+    var mode = prefs.get('readerMode');
+    var isDouble = mode === 'double' || mode === 'double_paged';
+    if (isDouble) lastDoubleMode = mode;
+    var activeTab = isDouble ? 'double' : mode;
+    selectSegment('readerModeSegment', activeTab);
+    if (doubleStyleGroup) selectSegment('doubleStyleSegment', isDouble ? mode : lastDoubleMode);
+    document.querySelectorAll('[data-reader-panel]').forEach(function(panel) {
+      panel.hidden = panel.getAttribute('data-reader-panel') !== activeTab;
+    });
+    document.getElementById('readerOptionsTitle').textContent = {
+      scroll: '下拉阅读设置',
+      single: '单页阅读设置',
+      double: '双页阅读设置',
+      double_paged: '双页阅读设置'
+    }[mode] || '下拉阅读设置';
+    renderDoubleScale();
+  }
+
+  if (readerModeGroup) {
+    readerModeGroup.addEventListener('click', function(event) {
+      var button = event.target.closest('[data-value]');
+      if (!button || button.closest('.settings-segment') !== readerModeGroup) return;
+      event.preventDefault();
+      runSettingsUpdate(button, function() {
+        var current = prefs.get('readerMode');
+        var next = button.dataset.value === 'double'
+          ? ((current === 'double' || current === 'double_paged') ? current : lastDoubleMode)
+          : button.dataset.value;
+        prefs.set('readerMode', next);
+        renderReaderMode();
+        notify('设置已更新');
+      }, { keepFocus: true });
+    });
+  }
+  if (doubleStyleGroup) {
+    doubleStyleGroup.addEventListener('click', function(event) {
+      var button = event.target.closest('[data-value]');
+      if (!button || button.closest('.settings-segment') !== doubleStyleGroup) return;
+      event.preventDefault();
+      runSettingsUpdate(button, function() {
+        var next = button.dataset.value === 'double_paged' ? 'double_paged' : 'double';
+        lastDoubleMode = next;
+        prefs.set('readerMode', next);
+        renderReaderMode();
+        notify('设置已更新');
+      }, { keepFocus: true });
+    });
+  }
+  renderReaderMode();
+  bindSegment('readingDirectionSegment', 'readingDirection');
   doubleWidthScale.addEventListener('input', function() {
     runSettingsUpdate(doubleWidthScale, function() {
-      var value = prefs.set('doubleWidthScale', doubleWidthScale.value);
+      var prefKey = prefs.get('readerMode') === 'double_paged' ? 'doublePagedScale' : 'doubleWidthScale';
+      var value = prefs.set(prefKey, doubleWidthScale.value);
       doubleWidthScale.value = String(value);
       doubleWidthScaleValue.textContent = formatDoubleWidthScale(value);
     }, { keepFocus: true });
@@ -629,19 +683,71 @@ function initSettingsPage() {
       runSettingsUpdate(control.input, function() { notify('图片宽度已更新'); }, { keepFocus: true });
     });
   });
-  window.addEventListener('jmv:preference-change', function(event) {
-    if (!event.detail) return;
-    if (event.detail.name === 'readerMode') renderReaderMode();
-    if (['imageSize', 'singleFit', 'scrollImageSize', 'scrollFit'].indexOf(event.detail.name) !== -1) renderImageSizing();
-  });
-  window.addEventListener('storage', function(event) {
-    if (event.key === null || event.key === prefs.definitions.readerMode.key) renderReaderMode();
-    if (event.key === null || ['imageSize', 'singleFit', 'scrollImageSize', 'scrollFit'].some(function(name) { return prefs.definitions[name].key === event.key; })) renderImageSizing();
-  });
   bindBoolean('eyeCare', 'eyeCare', false);
   bindBoolean('headerVisible', 'headerHidden', true);
   bindBoolean('progressVisible', 'progressHidden', true);
   bindBoolean('autoNext', 'autoNext', false);
+  var autoTrimBtn = document.getElementById('autoTrimMargin');
+  if (autoTrimBtn) bindBoolean('autoTrimMargin', 'autoTrimMargin', false);
+
+  var btPagerBtn = document.getElementById('btPagerMode');
+  var btPagerReverseBtn = document.getElementById('btPagerReverse');
+  function renderBtPager() {
+    var enabled = !!prefs.get('btPagerMode');
+    var reversed = !!prefs.get('btPagerReverse');
+    if (btPagerBtn) btPagerBtn.setAttribute('aria-checked', enabled ? 'true' : 'false');
+    if (btPagerReverseBtn) {
+      btPagerReverseBtn.hidden = !enabled;
+      btPagerReverseBtn.setAttribute('aria-checked', reversed ? 'true' : 'false');
+    }
+  }
+  if (btPagerBtn) {
+    renderBtPager();
+    btPagerBtn.addEventListener('click', function() {
+      runSettingsUpdate(btPagerBtn, function() {
+        var next = btPagerBtn.getAttribute('aria-checked') !== 'true';
+        prefs.set('btPagerMode', next);
+        renderBtPager();
+        notify('设置已更新');
+      }, { keepFocus: true });
+    });
+  }
+  if (btPagerReverseBtn) {
+    btPagerReverseBtn.addEventListener('click', function() {
+      runSettingsUpdate(btPagerReverseBtn, function() {
+        var next = btPagerReverseBtn.getAttribute('aria-checked') !== 'true';
+        prefs.set('btPagerReverse', next);
+        renderBtPager();
+        notify('设置已更新');
+      }, { keepFocus: true });
+    });
+  }
+
+  var preloadSegment = document.getElementById('preloadCountSegment');
+  if (preloadSegment) bindSegment('preloadCountSegment', 'preloadCount');
+
+  window.addEventListener('jmv:preference-change', function(event) {
+    if (!event.detail) return;
+    if (event.detail.name === 'readerMode' || event.detail.name === 'doubleWidthScale' || event.detail.name === 'doublePagedScale') renderReaderMode();
+    if (event.detail.name === 'readingDirection') selectSegment('readingDirectionSegment', prefs.get('readingDirection'));
+    if (event.detail.name === 'autoTrimMargin' && autoTrimBtn) autoTrimBtn.setAttribute('aria-checked', prefs.get('autoTrimMargin') ? 'true' : 'false');
+    if (event.detail.name === 'btPagerMode' || event.detail.name === 'btPagerReverse') renderBtPager();
+    if (event.detail.name === 'preloadCount' && preloadSegment) selectSegment('preloadCountSegment', prefs.get('preloadCount'));
+    if (['imageSize', 'singleFit', 'scrollImageSize', 'scrollFit'].indexOf(event.detail.name) !== -1) renderImageSizing();
+  });
+  window.addEventListener('storage', function(event) {
+    if (event.key === null || event.key === prefs.definitions.readerMode.key ||
+        event.key === prefs.definitions.doubleWidthScale.key || event.key === prefs.definitions.doublePagedScale.key) renderReaderMode();
+    if (event.key === null || event.key === prefs.definitions.readingDirection.key) selectSegment('readingDirectionSegment', prefs.get('readingDirection'));
+    if (autoTrimBtn && (event.key === null || event.key === prefs.definitions.autoTrimMargin.key)) {
+      autoTrimBtn.setAttribute('aria-checked', prefs.get('autoTrimMargin') ? 'true' : 'false');
+    }
+    if (event.key === null || event.key === prefs.definitions.btPagerMode.key || event.key === prefs.definitions.btPagerReverse.key) renderBtPager();
+    if (preloadSegment && (event.key === null || event.key === prefs.definitions.preloadCount.key)) {
+      selectSegment('preloadCountSegment', prefs.get('preloadCount'));
+    }
+    if (event.key === null || ['imageSize', 'singleFit', 'scrollImageSize', 'scrollFit'].some(function(name) { return prefs.definitions[name].key === event.key; })) renderImageSizing();
+  });
 
   var nickname = document.getElementById('chatNickname');
   nickname.value = prefs.get('chatNickname');

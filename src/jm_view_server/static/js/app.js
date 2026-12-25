@@ -90,6 +90,9 @@ const ICONS = {
   info: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
   power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v8"/><path d="M6.6 6.6a8 8 0 1 0 10.8 0"/></svg>',
   externalLink: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>',
+  globe: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a13.5 13.5 0 0 0 0 18M12 3a13.5 13.5 0 0 1 0 18"/></svg>',
+  crop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>',
+  remote: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="3"/><circle cx="12" cy="8.5" r="1.5"/><path d="M10 14h4M10 17h4"/></svg>',
 };
 function icon(name) { return ICONS[name] || ''; }
 
@@ -104,6 +107,7 @@ window.icon = icon;
 
 /* ---------- 浏览器偏好：统一 key、默认值与类型转换 ---------- */
 var JMV_PREF_DEFS = {
+  language: { key: 'jmv-lang', type: 'enum', values: ['zh', 'en'], fallback: 'zh' },
   theme: { key: 'jmv-theme', type: 'enum', values: ['light', 'dark'], fallback: '' },
   brand: { key: 'jmv-brand', type: 'string', fallback: '' },
   background: { key: 'jmv-bg', type: 'string', fallback: '' },
@@ -114,9 +118,14 @@ var JMV_PREF_DEFS = {
   browserView: { key: 'jmv-view', type: 'enum', values: ['list', 'grid', 'column'], fallback: 'list' },
   browserOperations: { key: 'jmv-browser-operations', type: 'bool', fallback: true },
   confirmRecycle: { key: 'jmv-confirm-recycle', type: 'bool', fallback: false },
-  readerMode: { key: 'jmv-reader-mode', type: 'enum', values: ['scroll', 'single', 'double'], fallback: 'scroll' },
+  readerMode: { key: 'jmv-reader-mode', type: 'enum', values: ['scroll', 'single', 'double', 'double_paged'], fallback: 'scroll' },
   readingDirection: { key: 'jmv-reading-direction', type: 'enum', values: ['ltr', 'rtl'], fallback: 'ltr' },
   doubleWidthScale: { key: 'jmv-double-width-scale', type: 'number', min: 50, max: 100, fallback: 98 },
+  doublePagedScale: { key: 'jmv-double-paged-scale', type: 'number', min: 50, max: 100, fallback: 100 },
+  autoTrimMargin: { key: 'jmv-auto-trim', type: 'bool', fallback: false },
+  preloadCount: { key: 'jmv-preload-count', type: 'enum', values: ['auto', '2', '4', '6', '10', '20'], fallback: 'auto' },
+  btPagerMode: { key: 'jmv-bt-pager-mode', type: 'bool', fallback: false },
+  btPagerReverse: { key: 'jmv-bt-pager-reverse', type: 'bool', fallback: false },
   singleFit: { key: 'jmv-single-fit', type: 'enum', values: ['contain', 'custom'], fallback: 'contain' },
   imageSize: { key: 'jmv-img-custom-size', type: 'number', min: 300, max: 1600, fallback: 800 },
   scrollFit: { key: 'jmv-scroll-fit', type: 'enum', values: ['window', 'custom'], fallback: 'window' },
@@ -222,18 +231,21 @@ window.JmvPrefs = JmvPrefs;
 
 
 window.JMV_READER_SHORTCUTS = [
-  { keys: ['←'], label: '单页 / 下拉：上一页；双页：无操作' },
-  { keys: ['→'], label: '单页 / 下拉：下一页；双页：无操作' },
-  { keys: ['PageUp'], label: '单页：向上滚至页首后上一页；下拉：上一页；双页：向上滚动' },
-  { keys: ['PageDown', 'Space'], label: '单页：向下滚至页尾后下一页；下拉：下一页；双页：向下滚动' },
-  { keys: ['Home', 'End'], label: '单页 / 下拉：第一 / 最后一页；双页：页首 / 页尾' },
+  { keys: ['←'], label: '单页 / 下拉：上一页；双页：上一组（日漫模式为下一组）' },
+  { keys: ['→'], label: '单页 / 下拉：下一页；双页：下一组（日漫模式为上一组）' },
+  { keys: ['点击左右侧'], label: '单页：翻页；双页下拉 / 双页翻页：按阅读方向切换上 / 下一组' },
+  { keys: ['滚轮 / 滑动'], label: '双页翻页：直接切换上一对 / 下一对跨页' },
+  { keys: ['PageUp'], label: '单页 / 双页翻页：上一页/组；下拉：上一页；双页下拉：向上滚动' },
+  { keys: ['PageDown', 'Space'], label: '单页 / 双页翻页：下一页/组；下拉：下一页；双页下拉：向下滚动' },
+  { keys: ['Home', 'End'], label: '单页 / 双页翻页 / 下拉：第一 / 最后一页；双页下拉：页首 / 页尾' },
   { keys: ['G'], label: '跳转页码' },
   { keys: ['T', 'I'], label: '打开缩略图画板（拖拽调序 / 插页管理）' },
-  { keys: ['M'], label: '切换下拉 / 单页 / 双页' },
+  { keys: ['B'], label: '打开漫画信息面板' },
+  { keys: ['M'], label: '切换下拉 / 单页 / 双页下拉 / 双页翻页' },
   { keys: ['D'], label: '双页：切换从左向右(1 2) / 从右向左(2 1)' },
   { keys: ['F'], label: '切换全屏' },
   { keys: ['H'], label: '展开 / 固定阅读工具栏' },
-  { keys: ['长按图片'], label: '打开图片操作面板（收藏 / 旋转 / 双页插页）' },
+  { keys: ['右键图片', '长按图片'], label: '打开图片操作面板（收藏 / 旋转 / 双页插页）' },
   { keys: ['?'], label: '快捷键帮助' },
   { keys: ['Esc'], label: '关闭当前浮层' }
 ];
@@ -245,10 +257,14 @@ window.jmvPrefersReducedMotion = prefersReducedMotion;
 
 function syncThemeToggleControls(theme) {
   var isDark = theme === 'dark';
+  var tip = isDark ? '切换到浅色模式' : '切换到深色模式';
+  if (window.JmvI18n && window.JmvI18n.getLang() === 'en') {
+    tip = window.JmvI18n.t(tip);
+  }
   document.querySelectorAll('.theme-toggle').forEach(function(toggle) {
     if (toggle.getAttribute('role') === 'switch' || toggle.tagName === 'BUTTON') {
       toggle.setAttribute('aria-checked', isDark ? 'true' : 'false');
-      toggle.setAttribute('title', isDark ? '切换到浅色模式' : '切换到深色模式');
+      toggle.setAttribute('title', tip);
     }
     var knob = toggle.querySelector('.knob');
     if (knob) knob.innerHTML = isDark ? icon('moon') : icon('sun');
@@ -256,6 +272,9 @@ function syncThemeToggleControls(theme) {
   document.querySelectorAll('.sidebar-theme-ico').forEach(function(ico) {
     ico.innerHTML = isDark ? icon('moon') : icon('sun');
   });
+  if (window.JmvI18n && typeof window.JmvI18n.mountQuickSwitchers === 'function') {
+    window.JmvI18n.mountQuickSwitchers();
+  }
 }
 window.syncThemeToggleControls = syncThemeToggleControls;
 
@@ -598,7 +617,8 @@ function toast(msg, type, options) {
 
   var text = document.createElement('span');
   text.className = 'jmv-toast-msg';
-  text.textContent = String(msg == null ? '' : msg);
+  var rawMsg = String(msg == null ? '' : msg);
+  text.textContent = (window.JmvI18n && window.JmvI18n.getLang() === 'en') ? window.JmvI18n.t(rawMsg) : rawMsg;
   el.appendChild(text);
 
   var dismissed = false;
@@ -634,7 +654,7 @@ function toast(msg, type, options) {
     var actionBtn = document.createElement('button');
     actionBtn.type = 'button';
     actionBtn.className = 'jmv-toast-action';
-    actionBtn.textContent = opts.actionLabel;
+    actionBtn.textContent = (window.JmvI18n && window.JmvI18n.getLang() === 'en') ? window.JmvI18n.t(opts.actionLabel) : opts.actionLabel;
     actionBtn.addEventListener('click', function (e) {
       e.stopPropagation();
       dismiss();

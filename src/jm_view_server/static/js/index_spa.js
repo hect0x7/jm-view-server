@@ -1,6 +1,16 @@
 $(document).ready(function () {
     // State
     let currentPath = INITIAL_PATH || DEFAULT_PATH;
+    let currentArchiveState = {
+        isArchive: false,
+        isReadOnly: false,
+        archiveLocked: false,
+        archivePath: '',
+        archiveName: '',
+        archiveHasPassword: false,
+    };
+    let pendingUnlockAction = null;
+    let spaUnlockRequestToken = 0;
     const BOOKMARKS_KEY = 'plugin_jm_bookmarks';
 
     console.log('JM View SPA v2.6 (Rich List & Hover Preview)');
@@ -32,6 +42,85 @@ $(document).ready(function () {
     $('#btn-back-legacy').click(() => {
         window.location.href = '/?path=' + encodeURIComponent(currentPath);
     });
+    $('#btn-archive-forget').click(() => {
+        if (!currentArchiveState.archivePath) return;
+        $.ajax({
+            url: '/api/archive/forget',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ path: currentArchiveState.archivePath }),
+            success: function () {
+                loadDirectory(currentPath, false);
+            },
+            error: function (err) {
+                alert('清除密码失败: ' + (err.responseJSON?.error || err.statusText));
+            }
+        });
+    });
+
+    function openSpaUnlockModal(archivePath, archiveName, onUnlocked) {
+        const token = ++spaUnlockRequestToken;
+        pendingUnlockAction = { archivePath, onUnlocked, token };
+        $('#spaUnlockName').text(archiveName || archivePath);
+        $('#spaUnlockInput').val('');
+        $('#spaUnlockRemember').prop('checked', true);
+        $('#spaUnlockSubmit').prop('disabled', false);
+        $('#spaUnlockError').hide().text('');
+        $('#spaArchiveUnlockOverlay').fadeIn(120, () => $('#spaUnlockInput').focus());
+    }
+
+    function closeSpaUnlockModal() {
+        spaUnlockRequestToken += 1;
+        $('#spaUnlockInput').val('');
+        $('#spaUnlockError').hide().text('');
+        $('#spaUnlockSubmit').prop('disabled', false);
+        $('#spaArchiveUnlockOverlay').fadeOut(120);
+        pendingUnlockAction = null;
+    }
+
+    $('#spaUnlockCancel').click(() => closeSpaUnlockModal());
+    $('#spaArchiveUnlockOverlay').click(function (e) {
+        if (e.target === this) closeSpaUnlockModal();
+    });
+    $(document).on('keydown', function (e) {
+        if (e.key === 'Escape' && $('#spaArchiveUnlockOverlay').is(':visible')) {
+            closeSpaUnlockModal();
+        }
+    });
+    $('#spaUnlockForm').on('submit', function (e) {
+        e.preventDefault();
+        if (!pendingUnlockAction) return;
+        const pwd = $('#spaUnlockInput').val();
+        if (!pwd) return;
+        const remember = $('#spaUnlockRemember').is(':checked');
+        const target = pendingUnlockAction;
+        const reqToken = ++spaUnlockRequestToken;
+        target.token = reqToken;
+        $('#spaUnlockSubmit').prop('disabled', true);
+        $('#spaUnlockError').hide().text('');
+        $.ajax({
+            url: '/api/archive/unlock',
+            method: 'POST',
+            contentType: 'application/json',
+            data: JSON.stringify({ path: target.archivePath, password: pwd, remember }),
+            success: function () {
+                if (reqToken !== spaUnlockRequestToken) return;
+                $('#spaUnlockSubmit').prop('disabled', false);
+                closeSpaUnlockModal();
+                if (typeof target.onUnlocked === 'function') target.onUnlocked();
+            },
+            error: function (err) {
+                if (reqToken !== spaUnlockRequestToken) return;
+                $('#spaUnlockSubmit').prop('disabled', false);
+                $('#spaUnlockError').text(err.responseJSON?.error || '密码错误，请重试').show();
+            }
+        });
+    });
+
+    function updateArchiveHeaderUI() {
+        $('#spaArchiveBadge').toggle(Boolean(currentArchiveState.isArchive && currentArchiveState.isReadOnly));
+        $('#btn-archive-forget').toggle(Boolean(currentArchiveState.isArchive && currentArchiveState.archiveHasPassword));
+    }
 
     // Path Input Navigation & Autocomplete
     const $pathInput = $('#currentPathDisplay');
@@ -209,12 +298,10 @@ $(document).ready(function () {
             // console.log(normInput, normCurrent); 
 
             if (normInput !== normCurrent) {
-                const $start = $(`
-                    <li class="autocomplete-item confirm-item" data-path="${parentPath}">
-                        <i class="fas fa-check-circle" style="color: #10b981;"></i>
-                        <span>确认</span>
-                    </li>
-                `);
+                const $start = $('<li class="autocomplete-item confirm-item">')
+                    .attr('data-path', parentPath)
+                    .append('<i class="fas fa-check-circle" style="color: #10b981;"></i>')
+                    .append($('<span>').text('确认'));
                 $start.on('mousedown click', function (e) {
                     e.preventDefault();
                     if ($pathInput) $pathInput.blur(); // Focus away
@@ -267,12 +354,9 @@ $(document).ready(function () {
         }
 
         matches.slice(0, 10).forEach(f => {
-            const $li = $(`
-                <li class="autocomplete-item">
-                    <i class="fas fa-folder"></i>
-                    <span>${f.name}</span>
-                </li>
-            `);
+            const $li = $('<li class="autocomplete-item">')
+                .append('<i class="fas fa-folder"></i>')
+                .append($('<span>').text(f.name || ''));
 
             $li.click(function () {
                 let newVal = f.path;
@@ -310,12 +394,27 @@ $(document).ready(function () {
             method: 'GET',
             success: function (res) {
                 currentPath = res.currentPath;
+                currentArchiveState = {
+                    isArchive: Boolean(res.isArchive),
+                    isReadOnly: Boolean(res.isReadOnly),
+                    archiveLocked: Boolean(res.archiveLocked),
+                    archivePath: res.archivePath || '',
+                    archiveName: res.archiveName || '',
+                    archiveHasPassword: Boolean(res.archiveHasPassword),
+                };
                 updateBreadcrumb(currentPath);
-                renderFileList(res.files);
-                updateBookmarkIconState();
+                updateArchiveHeaderUI();
 
-                // Reset Viewer when changing directory
-                // resetViewer(); // Disabled per user request: maintain viewer state when switching folders
+                if (res.archiveLocked) {
+                    const $list = $('#fileList');
+                    $list.empty().append('<li class="file-item spa-locked-hint"><i class="fas fa-lock"></i> 压缩包已加密，请输入密码解锁</li>');
+                    openSpaUnlockModal(res.archivePath || currentPath, res.archiveName || '', () => {
+                        loadDirectory(currentPath, false);
+                    });
+                } else {
+                    renderFileList(res.files || []);
+                }
+                updateBookmarkIconState();
 
                 if (pushState) {
                     history.pushState({ path: currentPath }, '', '/spa?path=' + encodeURIComponent(currentPath));
@@ -347,11 +446,19 @@ $(document).ready(function () {
             let iconClass = 'fa-file';
             let clickAction, typeStr;
 
-            // Priority 1: Directories (Navigate)
+            // Priority 1: Directories & Archives (Navigate)
             if (file.type.includes('dir')) {
-                iconClass = 'fa-folder';
+                iconClass = file.is_archive && !file.is_archive_entry
+                    ? (file.archive_locked ? 'fa-lock' : 'fa-file-archive')
+                    : 'fa-folder';
                 typeStr = 'dir';
-                clickAction = () => loadDirectory(file.path);
+                if (file.archive_locked) {
+                    clickAction = () => openSpaUnlockModal(file.archive_path || file.path, file.name, () => {
+                        loadDirectory(file.path);
+                    });
+                } else {
+                    clickAction = () => loadDirectory(file.path);
+                }
             }
             // Priority 2: Files (Check extension)
             else {
@@ -376,36 +483,50 @@ $(document).ready(function () {
             }
 
             // Thumbnail Logic
-            let thumbHtml = `<i class="fas ${iconClass}"></i>`;
+            const $thumb = $('<div class="file-thumb">');
+            let thumbSrc = '';
             if (file.first_img_url && !file.is_link) {
-                // Determine source for thumbnail
-                let thumbSrc;
                 if (typeof file.first_img_url === 'object') {
-                    thumbSrc = file.first_img_url.data_thumb || file.first_img_url.data_original;
+                    thumbSrc = file.first_img_url.data_thumb || file.first_img_url.data_original || '';
                 } else if (typeof file.first_img_url === 'string') {
                     thumbSrc = `/api/thumb?path=${encodeURIComponent(file.first_img_url)}`;
                 }
+            }
+            if (thumbSrc) {
+                $thumb.append($('<img alt="thumb" loading="lazy" />').attr('src', thumbSrc));
+            } else {
+                $thumb.append($('<i>').addClass('fas').addClass(iconClass));
+            }
 
-                if (thumbSrc) {
-                    thumbHtml = `<img src="${thumbSrc}" alt="thumb" loading="lazy" />`;
+            const $fileName = $('<div class="file-name">').text(file.name || '');
+            if (file.is_archive && !file.is_archive_entry) {
+                $fileName.append($('<span class="spa-archive-tag">').text(file.archive_format || 'ZIP'));
+                if (file.archive_locked) {
+                    $fileName.append($('<span class="spa-archive-lock-tag">').append('<i class="fas fa-lock"></i>'));
                 }
             }
 
-            const $li = $(`
-                <li class="file-item" data-type="${typeStr}" title="${file.name}" data-path="${file.path}">
-                    <div class="file-thumb">
-                        ${thumbHtml}
-                    </div>
-                    <div class="file-info">
-                        <div class="file-name">${file.name}</div>
-                        ${file.is_link ? `<div class="file-link-target" title="${file.target_path}"><i class="fas fa-arrow-right"></i>${file.target_path}</div>` : ''}
-                        <div class="file-meta">
-                             <span>${file.size || ''}</span>
-                             ${file.ctime ? `<span>• ${file.ctime}</span>` : ''}
-                        </div>
-                    </div>
-                </li>
-            `);
+            const $fileInfo = $('<div class="file-info">').append($fileName);
+            if (file.is_link) {
+                const targetPathText = file.target_path || '';
+                const $linkTarget = $('<div class="file-link-target">')
+                    .attr('title', targetPathText)
+                    .append('<i class="fas fa-arrow-right"></i>')
+                    .append(document.createTextNode(targetPathText));
+                $fileInfo.append($linkTarget);
+            }
+
+            const $fileMeta = $('<div class="file-meta">').append($('<span>').text(file.size || ''));
+            if (file.ctime) {
+                $fileMeta.append($('<span>').text(`• ${file.ctime}`));
+            }
+            $fileInfo.append($fileMeta);
+
+            const $li = $('<li class="file-item">')
+                .attr('data-type', typeStr)
+                .attr('title', file.name || '')
+                .attr('data-path', file.path || '')
+                .append($thumb, $fileInfo);
 
             // Left Click Handler
             $li.click(function () {
@@ -448,7 +569,7 @@ $(document).ready(function () {
                                 src = `/view_file?path=${encodeURIComponent(stringPath)}`;
                             }
 
-                            $preview.empty().append(`<img src="${src}" />`);
+                            $preview.empty().append($('<img />').attr('src', src));
 
                             // Calculate position: to the right of sidebar
                             const rect = this.getBoundingClientRect();
@@ -544,6 +665,7 @@ $(document).ready(function () {
         $('#ctxMenu').data('parent-path', parentPath);
 
         $('#ctxOpenAlbum').show();
+        $('#ctxDeletePath').toggle(!currentArchiveState.isReadOnly);
 
         $('#ctxMenu').css({
             top: y + 'px',
@@ -601,7 +723,7 @@ $(document).ready(function () {
     function isImageFile(filename) {
         if (!filename) return false;
         const ext = filename.split('.').pop().toLowerCase();
-        return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'jfif'].includes(ext);
+        return ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp', 'avif', 'jfif'].includes(ext);
     }
 
     /**
@@ -633,6 +755,13 @@ $(document).ready(function () {
                 renderImages(res.images);
             },
             error: function (err) {
+                if (err.status === 403 && err.responseJSON?.code === 'ARCHIVE_LOCKED') {
+                    const ap = err.responseJSON.archivePath || path;
+                    const an = err.responseJSON.archiveName || '';
+                    openSpaUnlockModal(ap, an, () => loadAlbum(path));
+                    $('.viewer-placeholder').html('<i class="fas fa-lock"></i><p>压缩包已加密，请输入密码解锁</p>').show();
+                    return;
+                }
                 $('.viewer-placeholder').html('<i class="fas fa-exclamation-triangle"></i><p>Error loading album</p>').show();
             }
         });
@@ -671,9 +800,9 @@ $(document).ready(function () {
         });
 
         images.forEach(img => {
-            const $img = $(`
-                <img class="comic-page" data-src="${img.data_original}" alt="${img.filename}" loading="lazy" />
-            `);
+            const $img = $('<img class="comic-page" loading="lazy" />')
+                .attr('data-src', img.data_original || '')
+                .attr('alt', img.filename || '');
             $container.append($img);
             observer.observe($img[0]);
         });
@@ -830,11 +959,25 @@ $(document).ready(function () {
     }
 
     function goParentDir() {
-        let path = currentPath;
-        if (path.endsWith('/') || path.endsWith('\\')) path = path.slice(0, -1);
-        const lastSlash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        let path = String(currentPath || '').replace(/\\/g, '/');
+        const sepIdx = path.indexOf('::');
+        if (sepIdx !== -1) {
+            const archivePart = path.slice(0, sepIdx);
+            const innerPart = path.slice(sepIdx + 2).replace(/^\/+|\/+$/g, '');
+            if (!innerPart) {
+                const lastSlash = archivePart.lastIndexOf('/');
+                loadDirectory(lastSlash > 0 ? archivePart.slice(0, lastSlash) : archivePart);
+                return;
+            }
+            const innerSlash = innerPart.lastIndexOf('/');
+            loadDirectory(innerSlash > 0 ? (archivePart + '::' + innerPart.slice(0, innerSlash)) : archivePart);
+            return;
+        }
+        if (path.endsWith('/')) path = path.slice(0, -1);
+        const lastSlash = path.lastIndexOf('/');
         if (lastSlash > 0) {
-            const parent = path.substring(0, lastSlash);
+            let parent = path.substring(0, lastSlash);
+            if (/^[a-zA-Z]:$/.test(parent)) parent += '/';
             loadDirectory(parent);
         } else {
             loadDirectory(path);
@@ -904,15 +1047,13 @@ $(document).ready(function () {
 
         bookmarks.forEach((b, i) => {
             const timeStr = new Date(b.timestamp).toLocaleString();
-            const $li = $(`
-                <li class="bookmark-item">
-                    <div class="bookmark-link" title="${b.path}">
-                        <div class="bookmark-path">${b.path}</div>
-                        <div class="bookmark-time">${timeStr}</div>
-                    </div>
-                    <button class="bookmark-delete" title="删除"><i class="fas fa-times"></i></button>
-                </li>
-            `);
+            const $link = $('<div class="bookmark-link">')
+                .attr('title', b.path || '')
+                .append($('<div class="bookmark-path">').text(b.path || ''))
+                .append($('<div class="bookmark-time">').text(timeStr));
+            const $delBtn = $('<button class="bookmark-delete" title="删除">')
+                .append('<i class="fas fa-times"></i>');
+            const $li = $('<li class="bookmark-item">').append($link, $delBtn);
 
             $li.find('.bookmark-link').click(() => {
                 loadDirectory(b.path);

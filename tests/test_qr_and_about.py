@@ -258,6 +258,28 @@ def test_lan_qr_svg_follows_request_scheme(qr_server):
     assert resp.headers['X-JMV-LAN-URL'] == 'https://{}:8080'.format(TEST_NET_HOST)
 
 
+def test_lan_qr_svg_omits_default_port_80_and_443(qr_server):
+    client = qr_server.app.test_client()
+
+    qr_server.extra['port'] = 80
+    resp_http = client.get('/api/lan_qr.svg')
+    expected_http = 'http://{}'.format(TEST_NET_HOST)
+    assert resp_http.status_code == 200
+    assert resp_http.headers['X-JMV-LAN-URL'] == expected_http
+    assert resp_http.get_data(as_text=True) == jqr.to_svg(expected_http)
+
+    # HTTPS 访问 80 端口不能省略 :80
+    resp_https_80 = client.get('/api/lan_qr.svg', base_url='https://localhost')
+    assert resp_https_80.status_code == 200
+    assert resp_https_80.headers['X-JMV-LAN-URL'] == 'https://{}:80'.format(TEST_NET_HOST)
+
+    # HTTPS 访问 443 端口省略 :443
+    qr_server.extra['port'] = 443
+    resp_https_443 = client.get('/api/lan_qr.svg', base_url='https://localhost')
+    assert resp_https_443.status_code == 200
+    assert resp_https_443.headers['X-JMV-LAN-URL'] == 'https://{}'.format(TEST_NET_HOST)
+
+
 def test_lan_qr_svg_flags_loopback_only_binding(qr_server, monkeypatch):
     monkeypatch.setattr(qr_server, 'get_display_host', lambda *a, **k: '127.0.0.1')
     resp = qr_server.app.test_client().get('/api/lan_qr.svg')
@@ -655,6 +677,124 @@ def test_about_and_shell_cr_fix_flows():
     shell_js = PKG / 'static' / 'js' / 'app-shell.js'
     about_js = PKG / 'static' / 'js' / 'settings-about.js'
     result = subprocess.run([node, '-e', ABOUT_FLOWS_NODE_SCRIPT, str(shell_js), str(about_js)],
+                            capture_output=True, text=True, encoding='utf-8',
+                            stdin=subprocess.DEVNULL, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == 'ok'
+
+
+def test_templates_use_server_addr_and_lan_url_without_port_80_hardcode():
+    index_html = read('templates/index.html')
+    assert '{{ data.lan_ip }}:{{ data.port }}' not in index_html
+    assert '{{ data.server_addr }}' in index_html
+
+    spa_html = read('templates/index_spa.html')
+    assert '{{ data.lan_ip }}:{{ data.port }}' not in spa_html
+    assert '{{ data.lan_url }}' in spa_html
+    assert '{{ data.server_addr }}' in spa_html
+
+
+def test_settings_double_paged_and_opds_loading_error_state():
+    settings_html = read('templates/settings.html')
+    assert 'settings-segment-three settings-segment-feature" id="readerModeSegment"' in settings_html
+    assert 'id="doubleStyleSegment"' in settings_html
+    assert 'data-value="double_paged"' in settings_html
+    assert 'data-reader-panel="double"' in settings_html
+    assert 'data-reader-panel="double_paged"' not in settings_html
+    assert 'id="autoTrimMargin"' in settings_html
+    assert 'id="btPagerMode"' in settings_html
+    assert 'id="btPagerReverse"' in settings_html
+    assert 'id="preloadCountSegment"' in settings_html
+    assert 'settings-gamepad-note' in settings_html
+    assert 'id="aboutOpdsPanel" data-enabled="loading"' in settings_html
+    assert 'id="aboutOpdsDetails" hidden' in settings_html
+    assert 'id="aboutOpdsBadge">加载中…<' in settings_html
+    assert 'id="aboutOpdsError"' in settings_html
+
+    import shutil
+    import subprocess
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node is not installed')
+
+    script = r"""
+const vm = require('vm'), fs = require('fs'), assert = require('assert');
+class Node_ {
+  constructor(tag, id){
+    this.tagName = tag; this.id = id || ''; this.childNodes = []; this.attrs = {};
+    this.hidden = false; this.disabled = false; this.value = ''; this.dataset = {};
+    this.style = {}; this.className = ''; this.open = false; this._listeners = {};
+    this.parentNode = { hidden: false };
+    const classes = new Set();
+    this.classList = {
+      toggle(c, f){ const on = f === undefined ? !classes.has(c) : Boolean(f); if (on) classes.add(c); else classes.delete(c); return on; },
+      add(c){ classes.add(c); }, remove(c){ classes.delete(c); }, contains(c){ return classes.has(c); }
+    };
+  }
+  appendChild(n){ if (n && typeof n === 'object') n.parentNode = this; this.childNodes.push(n); return n; }
+  append(...n){ n.forEach(x => this.appendChild(x)); }
+  set textContent(v){ this._text = String(v); }
+  get textContent(){ return this._text || ''; }
+  set innerHTML(v){ this._html = v; }
+  get innerHTML(){ return this._html || ''; }
+  setAttribute(k, v){ this.attrs[k] = String(v); }
+  getAttribute(k){ return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; }
+  removeAttribute(k){ delete this.attrs[k]; }
+  addEventListener(t, fn){ (this._listeners[t] ||= []).push(fn); }
+  focus(){}
+  querySelector(){ return new Node_('SPAN'); }
+  querySelectorAll(){ return []; }
+  getBoundingClientRect(){ return { width: 10, height: 10, top: 0 }; }
+}
+async function runOpdsCase(opdsResp) {
+  const byId = new Map();
+  const getEl = id => { if (!byId.has(id)) byId.set(id, new Node_('DIV', id)); return byId.get(id); };
+  getEl('aboutOpdsError').hidden = true;
+  getEl('aboutOpdsDetails').hidden = true;
+  const aboutCtx = {
+    window: { location: { hostname: '127.0.0.1', href: 'http://127.0.0.1/settings', origin: 'http://127.0.0.1' }, icon: () => '<svg/>', toast() {} },
+    document: { getElementById: getEl, querySelectorAll: () => [], createElement: t => new Node_(t.toUpperCase()), activeElement: null },
+    URL, setTimeout: () => 0, clearTimeout(){}, setInterval: () => 0, clearInterval(){}, console,
+    fetch: async (url) => {
+      if (url === '/api/opds/config') return opdsResp;
+      if (url === '/api/info') return { ok: true, status: 200, json: async () => ({ version: '0.5.0', mode: 'setup', desktop: false }) };
+      return { ok: true, status: 200, json: async () => ({}) };
+    },
+  };
+  vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), aboutCtx);
+  for (let i = 0; i < 16; i++) await Promise.resolve();
+  return getEl;
+}
+(async () => {
+  // 1) Error state collapses details and shows alert
+  const errEl = await runOpdsCase({ ok: false, status: 500, json: async () => ({ error: 'OPDS 配置损坏' }) });
+  assert.strictEqual(errEl('aboutOpdsPanel').getAttribute('data-enabled'), 'error');
+  assert.strictEqual(errEl('aboutOpdsBadge').textContent, '加载失败');
+  assert.strictEqual(errEl('aboutOpdsBadge').classList.contains('is-active'), false);
+  assert.strictEqual(errEl('aboutOpdsEnabled').getAttribute('aria-checked'), 'false');
+  assert.strictEqual(errEl('aboutOpdsEnabled').disabled, true);
+  assert.strictEqual(errEl('aboutOpdsDetails').hidden, true);
+  assert.strictEqual(errEl('aboutOpdsCopy').disabled, true);
+  assert.strictEqual(errEl('aboutOpdsError').hidden, false);
+  assert.ok(errEl('aboutOpdsError').textContent.includes('OPDS 配置损坏'));
+
+  // 2) Disabled OPDS collapses URL box and tips
+  const offEl = await runOpdsCase({ ok: true, status: 200, json: async () => ({ enabled: false, editable: true, opds_url: 'http://127.0.0.1/opds', requires_password: false }) });
+  assert.strictEqual(offEl('aboutOpdsPanel').getAttribute('data-enabled'), 'false');
+  assert.strictEqual(offEl('aboutOpdsDetails').hidden, true);
+  assert.strictEqual(offEl('aboutOpdsCopy').disabled, true);
+
+  // 3) Enabled OPDS expands URL box and tips
+  const onEl = await runOpdsCase({ ok: true, status: 200, json: async () => ({ enabled: true, editable: true, opds_url: 'http://127.0.0.1/opds', requires_password: false }) });
+  assert.strictEqual(onEl('aboutOpdsPanel').getAttribute('data-enabled'), 'true');
+  assert.strictEqual(onEl('aboutOpdsDetails').hidden, false);
+  assert.strictEqual(onEl('aboutOpdsCopy').disabled, false);
+
+  console.log('ok');
+})().catch(e => { console.error(e); process.exit(1); });
+"""
+    about_js = PKG / 'static' / 'js' / 'settings-about.js'
+    result = subprocess.run([node, '-e', script, str(about_js)],
                             capture_output=True, text=True, encoding='utf-8',
                             stdin=subprocess.DEVNULL, timeout=60)
     assert result.returncode == 0, result.stderr

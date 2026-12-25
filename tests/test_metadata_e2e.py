@@ -169,7 +169,7 @@ def test_list(page, library, browser_errors):
     expect(row.locator('.jm-stamp')).to_have_text('JM')
     expect(row.locator('.meta-id-text')).to_have_text('422866')
     expect(row).to_contain_text('测试漫画422866 · 序章')
-    expect(row).to_contain_text('第1话 · 3张 / 18P')
+    expect(row).to_contain_text('3 张')
     expect(row).to_contain_text('全彩')
     expect(page.locator('#metaFilterToggle')).to_be_visible()
     expect(page.locator('#metaFilterBar')).to_be_hidden()
@@ -188,7 +188,7 @@ def test_list(page, library, browser_errors):
     expect(card).to_contain_text('作者甲')
     expect(card).to_contain_text('全彩')
     expect(card).to_contain_text('样本简介')
-    expect(card).to_contain_text('全书 18 页 · 本目录 3 张')
+    expect(card).to_contain_text('疑似缺页 · 本目录 3 张 / 全书 18 页')
     expect(card.get_by_role('button', name='开始看本')).to_be_visible()
     expect(card.get_by_role('button', name='更新漫画信息')).to_be_visible()
 
@@ -248,7 +248,7 @@ def test_reader(page, library):
     expect(page.locator('#readerMetaJmIdInput')).to_have_value('422866')
     submit(page)
     expect(panel.locator('li.is-current')).to_contain_text('序章')
-    for value in ('测试漫画422866', 'JM422866', '全书 18 页 · 本目录 3 张', '987', '12K', '15', '作者甲', '作品甲',
+    for value in ('测试漫画422866', 'JM422866', '疑似缺页 · 本目录 3 张 / 全书 18 页', '987', '12K', '15', '作者甲', '作品甲',
                   '角色甲', '全彩', '样本简介', '续篇'):
         expect(panel).to_contain_text(value)
     assert '422866' in panel.locator('a.reader-meta-link').get_attribute('href')
@@ -312,7 +312,7 @@ def test_column_and_discovery(page, library, server):
     page.locator('#fileFilter').fill('author:作者乙 tag:黑白')
     entry = page.locator(f'.column-entry[data-name="{EXISTING}"]')
     expect(entry).to_have_class(re.compile(r'\bhas-jm-meta\b'))
-    expect(entry.locator('.column-item-icon.is-jm-stamp')).to_have_text('JM')
+    expect(entry.locator('.column-jm-stamp')).to_have_text('JM')
     expect(entry.locator('.column-item-name')).to_have_text('旧标题')
     col_top_before = page.locator('#columnView').bounding_box()['y']
     entry.locator('.column-item-main').click()
@@ -426,7 +426,7 @@ def test_all_four_metadata_formats_and_seg_stability(page, library):
             "description: YAML格式简介\n",
             '510001',
             'YAML典藏样本',
-            '1张 / 28P',
+            '1 张',
             '画师YAML',
             'YAML格式简介',
         ),
@@ -444,7 +444,7 @@ def test_all_four_metadata_formats_and_seg_stability(page, library):
             }, ensure_ascii=False, indent=2),
             '510002',
             'JSON典藏样本',
-            '1张 / 40P',
+            '1 张',
             '画师JSON',
             'JSON格式简介',
         ),
@@ -459,7 +459,7 @@ def test_all_four_metadata_formats_and_seg_stability(page, library):
             '<Notes>source=jmcomic; album_id=510003; photo_id=510032</Notes></ComicInfo>\n',
             '510003',
             'XML典藏样本 · 下篇',
-            '第2话 · 1张 / 34P',
+            '1 张',
             '画师XML',
             'ComicInfo格式简介',
         ),
@@ -511,7 +511,7 @@ def test_all_four_metadata_formats_and_seg_stability(page, library):
         expect(row.locator('.meta-id-text')).to_have_text(album_id)
         expect(row).to_contain_text(author)
         if stats_label:
-            expect(row.locator('.jm-stats-text')).to_have_text(stats_label)
+            expect(row.locator('.size-col .size-sub-text, .size-col .jm-stats-text')).to_have_text(stats_label)
         expected_fmt = {'fmt_yaml': '', 'fmt_json': 'JSON', 'fmt_comicinfo': 'XML', 'fmt_opf': 'OPF'}[dirname]
         if expected_fmt:
             expect(row.locator('.meta-fmt-tag:visible')).to_have_text(expected_fmt)
@@ -535,7 +535,7 @@ def test_all_four_metadata_formats_and_seg_stability(page, library):
     for dirname, _, _, _, display_title, _, _, _ in samples:
         col_entry = page.locator(f'.finder-column.is-active .column-entry.has-jm-meta[data-name="{dirname}"]')
         expect(col_entry).to_be_visible()
-        expect(col_entry.locator('.column-item-icon.is-jm-stamp')).to_have_text('JM')
+        expect(col_entry.locator('.column-jm-stamp')).to_have_text('JM')
         expect(col_entry.locator('.column-item-name')).to_have_text(display_title)
         expected_fmt = {'fmt_yaml': '', 'fmt_json': 'JSON', 'fmt_comicinfo': 'XML', 'fmt_opf': 'OPF'}[dirname]
         if expected_fmt:
@@ -606,9 +606,10 @@ def test_beginner_ux_polish(page, library):
     # Desktop checks: pending hint, copy, column toggle label, Chinese chip syntax, dark contrast, batch backfill
     page.goto('/')
 
-    # UX-5: Readable plain image dirs show N 张 in List & Grid; non-image dirs show 文件夹
+    # UX-5: Scheme A shows real bytes in .size-text + N 张 in .size-sub-text for plain image dirs
     plain_list = page.locator(f'.list-view .file-item[data-name="{PLAIN}"]')
-    expect(plain_list.locator('.size-text')).to_have_text('3 张')
+    expect(plain_list.locator('.size-text')).to_have_text(re.compile(r'^\d+(\.\d+)?\s*(B|KB|MB|GB)$'))
+    expect(plain_list.locator('.size-sub-text')).to_have_text('3 张')
     expect(plain_list.locator('[data-pending-backfill]')).to_have_count(0)
 
     # UX-2: Pending JM-ID dir has 补全信息 pill, EXISTING & PLAIN do not
@@ -638,9 +639,14 @@ def test_beginner_ux_polish(page, library):
     page.locator('#metaFilterToggle').click()
     expect(page.locator('#metaFilterBar')).to_be_hidden()
 
-    # Grid view pending pill click opens modal without navigating + N 张 label
+    # Grid view pending pill click opens modal without navigating + real byte size label (Scheme A)
     page.locator('#segGrid').click()
-    expect(page.locator(f'.card-item[data-name="{PLAIN}"] .info')).to_contain_text('3 张')
+    expect(page.locator(f'.card-item[data-name="{PLAIN}"] .card-plain-stats')).to_have_text(
+        re.compile(r'^\d+(\.\d+)?\s*(B|KB|MB|GB)$')
+    )
+    expect(page.locator(f'.card-item[data-name="{PLAIN}"] .card-plain-stats')).to_have_attribute(
+        'title', re.compile(r'3 张')
+    )
     expect(page.locator(f'.card-item[data-name="{PLAIN}"] [data-pending-backfill]')).to_have_count(0)
     grid_pending_btn = page.locator(f'.card-item[data-name="{BOOK}"] [data-pending-backfill]')
     expect(grid_pending_btn).to_have_text('补全信息')
@@ -700,13 +706,15 @@ def test_beginner_ux_polish(page, library):
         assert run_resp.value.status == 200
     assert load_meta(library / BOOK)['album_id'] == '422866'
 
-    # Non-image folder still renders 文件夹 in List & Grid
+    # Non-image folder renders 文件夹 in Type column + — in Size column in List, and 文件夹 in Grid
     (library / PLAIN / '空子目录').mkdir()
     page.goto('/?' + urlencode(dict(path=library / PLAIN)))
     page.locator('#segList').click()
-    expect(page.locator('.list-view .file-item[data-name="空子目录"] .size-text')).to_have_text('文件夹')
+    expect(page.locator('.list-view .file-item[data-name="空子目录"] .type-pill')).to_have_text('文件夹')
+    expect(page.locator('.list-view .file-item[data-name="空子目录"] .size-text')).to_have_text('—')
     page.locator('#segGrid').click()
-    expect(page.locator('.card-item[data-name="空子目录"] .info')).to_contain_text('文件夹')
+    expect(page.locator('.card-item[data-name="空子目录"] .card-slot-r2')).to_have_text('文件夹')
+    expect(page.locator('.card-item[data-name="空子目录"] .card-stat-size')).to_have_text('—')
 
     # UX-3: Reader metadata overlay restored eyebrow + balanced single-row 5-card stats grid on desktop
     page.goto('/jm_view?' + urlencode(dict(path=library / BOOK)))
@@ -921,3 +929,209 @@ def test_round2_ux_upgrades(page, library):
     page.locator('#morePop #tTheme').click()
     theme_after = page.evaluate("document.documentElement.getAttribute('data-theme')")
     assert theme_after != theme_before, f'Expected #tTheme inside #morePop to toggle theme: {theme_before} -> {theme_after}'
+
+
+def test_column_archive_switch_zero_jitter(page, library):
+    """Verify clicking .cbz / folders / metadata dirs in Column view causes 0px jitter,
+    keeps parent column DOM & scrollTop intact, docks #columnMetaStrip inside the active
+    target column, and aligns three-view item_kind (plain image dir -> folder)."""
+    buf = BytesIO()
+    Image.new('RGB', (120, 160), (140, 100, 180)).save(buf, format='PNG')
+    img_bytes = buf.getvalue()
+
+    plain_cbz = library / '02_普通直读包.cbz'
+    with ZipFile(plain_cbz, 'w') as zf:
+        for i in range(4):
+            zf.writestr(f'{i+1:03d}.png', img_bytes)
+
+    meta_cbz = library / '03_带元数据压缩包.cbz'
+    with ZipFile(meta_cbz, 'w') as zf:
+        for i in range(4):
+            zf.writestr(f'{i+1:03d}.png', img_bytes)
+        zf.writestr(
+            'ComicInfo.xml',
+            '<ComicInfo><Title>带元数据压缩包标题</Title><Writer>作者丙</Writer></ComicInfo>',
+        )
+
+    for idx in range(2):
+        pad = library / f'00_pad_{idx:02d}'
+        pad.mkdir()
+        (pad / '001.png').write_bytes(img_bytes)
+
+    for idx in range(14):
+        filler = library / f'zz_filler_{idx:02d}'
+        filler.mkdir()
+        (filler / '001.png').write_bytes(img_bytes)
+
+    page.set_viewport_size({'width': 1366, 'height': 820})
+    page.goto('/')
+
+    # 1. Plain image dir without metadata must be item_kind='folder' in list, grid, and column views
+    expect(page.locator(f'.list-view .file-item[data-name="{PLAIN}"]')).to_have_attribute('data-item-kind', 'folder')
+    expect(page.locator(f'.grid-view .card-item[data-name="{PLAIN}"]')).to_have_attribute('data-item-kind', 'folder')
+    expect(page.locator(f'.list-view .file-item[data-name="{EXISTING}"]')).to_have_attribute('data-item-kind', 'comic_dir')
+
+    # Switch to column view, sort by name:asc so target entries sit stably in scrolled viewport
+    page.locator('#segColumn').click()
+    col0 = page.locator('.finder-column[data-path]').first
+    expect(col0.locator(f'.column-entry[data-name="{PLAIN}"]')).to_have_attribute('data-item-kind', 'folder')
+    page.locator('#sortMenuBtn').click()
+    page.locator('#sortMenuPanel [data-sort-value="name:asc"]').click()
+    expect(col0.locator(f'.column-entry[data-name="{EXISTING}"]')).to_have_attribute('data-item-kind', 'comic_dir')
+    expect(col0.locator('.column-entry[data-name="02_普通直读包.cbz"]')).to_have_attribute('data-item-kind', 'archive')
+
+    # Unselected archive row background must match regular folder row background
+    bg_diff = page.evaluate("""() => {
+        const col0 = document.querySelector('.finder-column[data-path]');
+        const arch = col0.querySelector('.column-entry[data-name="02_普通直读包.cbz"]');
+        const folder = col0.querySelector('.column-entry[data-name="无编号"]');
+        return [getComputedStyle(arch).backgroundColor, getComputedStyle(folder).backgroundColor];
+    }""")
+    assert bg_diff[0] == bg_diff[1], f'Unselected archive row bg differs from folder: {bg_diff}'
+
+    # Tag col0 DOM node and scroll it down slightly (keeping all 4 targets within visible viewport)
+    page.evaluate("""() => {
+        const col0 = document.querySelector('.finder-column[data-path]');
+        col0._jmvOriginTag = 'KEEP_ME';
+        const list = col0.querySelector('.finder-column-list');
+        if (list) list.scrollTop = 36;
+    }""")
+
+    def snapshot():
+        return page.evaluate("""() => {
+            const cv = document.getElementById('columnView');
+            const tr = document.getElementById('columnTrack');
+            const col0 = document.querySelector('.finder-column[data-path]');
+            const list0 = col0.querySelector('.finder-column-list');
+            const first0 = col0.querySelector('.column-entry');
+            const strip = document.getElementById('columnMetaStrip');
+            const activeCol = document.querySelector('.finder-column.is-active');
+            return {
+                cvY: Math.round(cv.getBoundingClientRect().y),
+                trY: Math.round(tr.getBoundingClientRect().y),
+                scrollTop: Math.round(list0.scrollTop),
+                firstEntryY: Math.round(first0.getBoundingClientRect().y),
+                col0Kept: col0._jmvOriginTag === 'KEEP_ME',
+                stripVisible: strip ? !strip.hidden : false,
+                stripInsideActive: Boolean(strip && activeCol && activeCol.contains(strip)),
+            };
+        }""")
+
+    base = snapshot()
+    assert base['scrollTop'] == 36 and base['col0Kept']
+
+    sequence = [
+        ('02_普通直读包.cbz', False),
+        ('03_带元数据压缩包.cbz', True),
+        (PLAIN, False),
+        (EXISTING, True),
+        ('02_普通直读包.cbz', False),
+    ]
+    for target_name, expect_strip in sequence:
+        target_entry = col0.locator(f'.column-entry[data-name="{target_name}"]')
+        entry_y_before = round(target_entry.bounding_box()['y'])
+        target_entry.locator('.column-item-main').click()
+        if expect_strip:
+            expect(page.locator('#columnMetaStrip')).to_be_visible()
+        else:
+            expect(page.locator('#columnMetaStrip')).to_be_hidden()
+        # Wait for active column to finish loading
+        expect(page.locator('.finder-column.is-active .column-entry').first).to_be_visible()
+        cur = snapshot()
+        entry_y_after = round(target_entry.bounding_box()['y'])
+        assert cur['cvY'] == base['cvY'], f'{target_name}: #columnView jumped {base["cvY"]} -> {cur["cvY"]}'
+        assert cur['trY'] == base['trY'], f'{target_name}: #columnTrack jumped {base["trY"]} -> {cur["trY"]}'
+        assert cur['scrollTop'] == base['scrollTop'], f'{target_name}: col0 scrollTop shifted {base["scrollTop"]} -> {cur["scrollTop"]}'
+        assert cur['firstEntryY'] == base['firstEntryY'], f'{target_name}: col0 first entry jumped {base["firstEntryY"]} -> {cur["firstEntryY"]}'
+        assert entry_y_after == entry_y_before, f'{target_name}: clicked entry jumped {entry_y_before} -> {entry_y_after}'
+        assert cur['col0Kept'], f'{target_name}: col0 DOM was rebuilt instead of preserved in-place'
+        if expect_strip:
+            assert cur['stripVisible'] and cur['stripInsideActive'], f'{target_name}: #columnMetaStrip must be docked inside active column'
+
+
+def test_grid_card_format_and_chapter_badges(page, library):
+    img = (library / PLAIN / '0.jpg').read_bytes()
+    # Build fixtures for series_dir, video, metadata, plain file, long-ext file, and standalone image
+    series = library / '连载角标测试'
+    (series / '第1话').mkdir(parents=True)
+    (series / '第2话').mkdir(parents=True)
+    (series / '第1话' / '001.jpg').write_bytes(img)
+    (series / '第2话' / '001.jpg').write_bytes(img)
+    (library / 'clip_sample.mp4').write_bytes(b'fake-mp4')
+    (library / 'ComicInfo.xml').write_text('<ComicInfo><Title>Meta</Title></ComicInfo>', encoding='utf-8')
+    (library / 'notes.txt').write_text('hello', encoding='utf-8')
+    (library / 'bundle.torrent').write_bytes(b'fake-torrent')
+    (library / 'single_pic.jpg').write_bytes(img)
+
+    page.set_viewport_size({'width': 1440, 'height': 900})
+    page.goto('/')
+    page.locator('#segGrid').click()
+    expect(page.locator('.grid-view')).to_be_visible()
+
+    # 1. Video / metadata / short-ext plain file show top-right .card-format-badge and deduplicated R2
+    mp4_card = page.locator('.card-item[data-name="clip_sample.mp4"]')
+    expect(mp4_card.locator('.card-format-badge.is-neutral')).to_have_text('MP4')
+    expect(mp4_card.locator('.card-slot-r2')).to_have_text('视频')
+
+    xml_card = page.locator('.card-item[data-name="ComicInfo.xml"]')
+    expect(xml_card.locator('.card-format-badge.card-meta-badge.is-meta')).to_have_text('XML')
+    expect(xml_card.locator('.card-slot-r2')).to_have_text('元数据')
+
+    txt_card = page.locator('.card-item[data-name="notes.txt"]')
+    expect(txt_card.locator('.card-format-badge.is-neutral')).to_have_text('TXT')
+    expect(txt_card.locator('.card-slot-r2')).to_have_text('文件')
+
+    # 2. Extension > 5 chars skips top-right badge and keeps R2 fallback "文件 · TORRENT"
+    long_ext_card = page.locator('.card-item[data-name="bundle.torrent"]')
+    expect(long_ext_card.locator('.card-format-badge')).to_have_count(0)
+    expect(long_ext_card.locator('.card-slot-r2')).to_have_text('文件 · TORRENT')
+
+    # 3. Single image & directories omit top-right badge; image R2 keeps "图片 · JPG"
+    img_card = page.locator('.card-item[data-name="single_pic.jpg"]')
+    expect(img_card.locator('.card-format-badge')).to_have_count(0)
+    expect(img_card.locator('.card-slot-r2')).to_have_text('图片 · JPG')
+
+    dir_card = page.locator(f'.card-item[data-name="{EXISTING}"]')
+    expect(dir_card.locator('.card-format-badge')).to_have_count(0)
+    expect(dir_card.locator('.card-jm-corner-badge .jm-stamp')).to_have_text('JM')
+    expect(dir_card.locator('.card-jm-corner-badge .card-jm-id')).to_have_text('123456')
+    expect(dir_card.locator('.card-meta-summary .meta-chip-author')).to_have_text('作者乙')
+    expect(dir_card.locator('.card-meta-summary .meta-chip-tag')).to_have_text(['黑白'])
+
+    plain_dir_card = page.locator(f'.card-item[data-name="{PLAIN}"]')
+    expect(plain_dir_card.locator('.card-format-badge')).to_have_count(0)
+    expect(plain_dir_card.locator('.card-jm-corner-badge')).to_have_count(0)
+    expect(plain_dir_card.locator('.card-slot-r2')).to_have_text('')
+
+    # 4. Series dir has .card-chapter-badge with 11x11 .chapter-stack-ico svg, empty R2, and exact 21px height matching .card-cover-count
+    series_card = page.locator('.card-item[data-name="连载角标测试"]')
+    expect(series_card.locator('.card-format-badge')).to_have_count(0)
+    expect(series_card.locator('.card-slot-r2')).to_have_text('')
+    chapter_badge = series_card.locator('.card-chapter-badge')
+    expect(chapter_badge).to_have_text('2 话')
+    expect(chapter_badge.locator('.chapter-stack-ico svg')).to_have_count(1)
+
+    # 5. External ComicInfo without JM ID omits top-right JM/XML stamp & deduplicates title-bracket tags in R2
+    ext_comic = library / '外部画集测试'
+    ext_comic.mkdir(parents=True)
+    (ext_comic / '001.jpg').write_bytes(img)
+    (ext_comic / 'ComicInfo.xml').write_text(
+        '<ComicInfo><Title>[汉化] 外部画集测试</Title><Writer>海风社</Writer><Tags>汉化,风景,水彩</Tags></ComicInfo>',
+        encoding='utf-8',
+    )
+    page.reload()
+    page.locator('#segGrid').click()
+    ext_card = page.locator('.card-item[data-name="外部画集测试"]')
+    expect(ext_card.locator('.card-format-badge')).to_have_count(0)
+    expect(ext_card.locator('.card-jm-corner-badge')).to_have_count(0)
+    expect(ext_card.locator('.jm-stamp')).to_have_count(0)
+    expect(ext_card.locator('.card-meta-summary .meta-chip-author')).to_have_text('海风社')
+    expect(ext_card.locator('.card-meta-summary .meta-chip-tag')).to_have_text(['风景', '水彩'])
+
+    badge_heights = page.evaluate("""() => {
+        const els = Array.from(document.querySelectorAll('.grid-view .card-cover-count, .grid-view .card-chapter-badge'));
+        return Array.from(new Set(els.map(e => Math.round(e.getBoundingClientRect().height))));
+    }""")
+    assert badge_heights == [21], f'Expected all bottom-left badges to be 21px tall, got {badge_heights}'
+
+

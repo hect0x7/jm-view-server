@@ -14,6 +14,7 @@
     <!-- Dependencies -->
     <script src="../static/js/jquery-3.7.1.min.js"></script>
     <script src="../static/js/common.js?t={{ randomArg }}"></script>
+    <script src="/static/js/i18n.js?t={{ randomArg }}"></script>
 </head>
 
 <body>
@@ -26,10 +27,10 @@
                 </div>
                 <!-- 局域网 IP 显示 -->
                 <div class="lan-ip-display" title="点击复制服务器地址" 
-                     onclick="copyServerAddress('http://{{ data.lan_ip }}:{{ data.port }}')"
+                     onclick="copyServerAddress('{{ data.lan_url }}')"
                      style="display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.05); padding: 4px 12px; border-radius: 20px; font-size: 13px; color: #475569; cursor: pointer; border: 1px solid rgba(0,0,0,0.05); transition: all 0.2s;">
                     <i class="fas fa-network-wired" style="color: #6366f1;"></i>
-                    <span style="font-family: monospace; font-weight: 500;">{{ data.lan_ip }}:{{ data.port }}</span>
+                    <span style="font-family: monospace; font-weight: 500;">{{ data.server_addr }}</span>
                 </div>
                 <button class="nav-btn-icon" id="btn-home" title="回到首页">
                     <i class="fas fa-home"></i>
@@ -94,6 +95,12 @@
                         <i class="fas fa-level-up-alt"></i> ..
                     </button>
                     <span class="sidebar-title">文件导航</span>
+                    <span class="spa-archive-readonly-badge" id="spaArchiveBadge" style="display:none;" title="压缩包内部为只读视图">
+                        <i class="fas fa-box-open"></i> 只读压缩包
+                    </span>
+                    <button class="spa-archive-forget-btn" id="btn-archive-forget" style="display:none;" title="清除该压缩包的记忆密码">
+                        <i class="fas fa-key"></i> 忘记密码
+                    </button>
                 </div>
                 <div class="file-list-container">
                     <ul class="file-list" id="fileList">
@@ -119,6 +126,26 @@
                 </div>
             </section>
         </main>
+    </div>
+
+    <!-- Archive Unlock Modal -->
+    <div class="spa-unlock-overlay" id="spaArchiveUnlockOverlay" style="display:none;">
+        <div class="spa-unlock-card" role="dialog" aria-modal="true" aria-labelledby="spaUnlockTitle">
+            <h3 id="spaUnlockTitle"><i class="fas fa-lock"></i> 解锁加密压缩包</h3>
+            <p class="spa-unlock-sub" id="spaUnlockName"></p>
+            <form id="spaUnlockForm">
+                <input type="password" id="spaUnlockInput" class="spa-unlock-input" placeholder="请输入解压密码" autocomplete="current-password" required />
+                <label class="spa-unlock-remember">
+                    <input type="checkbox" id="spaUnlockRemember" checked />
+                    <span>记住密码</span>
+                </label>
+                <div class="spa-unlock-error" id="spaUnlockError" style="display:none;"></div>
+                <div class="spa-unlock-actions">
+                    <button type="button" class="btn btn-outline" id="spaUnlockCancel">取消</button>
+                    <button type="submit" class="btn btn-primary" id="spaUnlockSubmit">解锁</button>
+                </div>
+            </form>
+        </div>
     </div>
 
     <!-- Init Data -->

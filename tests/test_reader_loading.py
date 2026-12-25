@@ -182,3 +182,44 @@ def test_html_login_response_has_explicit_authentication_error():
 const h=setup(),i=h.image();h.ctx.JmvImageLoader.loadAll();await h.body(0,200,'text/html');
 assert.equal(i.dataset.imageState,'error');assert.equal(h.decodeJobs.length,0);assert.match(h.pages[0].querySelector('.image-load-retry').textContent,/登录/);
 """)
+
+
+def test_preload_prunes_stale_queue_on_jump_or_auto_and_defers_init():
+    run(r"""
+const h = setup(), loader = h.ctx.JmvImageLoader;
+const imgs = Array.from({length: 16}, (_, idx) => {
+  const img = h.image(idx * 1000);
+  h.pages[idx].dataset.page = String(idx);
+  return img;
+});
+h.ctx.pages = h.pages;
+h.ctx.readerMode = 'single';
+h.ctx.activePageIndex = 0;
+
+// 1) Deferred init stores preloadCount without triggering requests before entry page positioning
+assert.equal(loader.setPreloadCount(6, { defer: true }), 6);
+assert.equal(h.requests.length, 0);
+
+// 2) Preloading at page 0 fills 4 active slots (0..3) and queues pages 4..6 as preload tasks
+loader.preloadAround(0);
+assert.equal(h.requests.length, 4);
+assert.equal(imgs[4].dataset.imageState, 'queued');
+assert.equal(imgs[5].dataset.imageState, 'queued');
+assert.equal(imgs[6].dataset.imageState, 'queued');
+
+// 3) Jumping to page 14 (window 8..15) prunes stale queued preload tasks (pages 4..6 -> idle)
+h.ctx.activePageIndex = 14;
+loader.preloadAround(14);
+assert.equal(imgs[4].dataset.imageState, 'idle');
+assert.equal(imgs[5].dataset.imageState, 'idle');
+assert.equal(imgs[6].dataset.imageState, 'idle');
+assert.equal(imgs[14].dataset.imageState, 'queued');
+assert.equal(imgs[15].dataset.imageState, 'queued');
+
+// 4) Switching back to 'auto' clears remaining preload-queued tasks (keeping current page load)
+loader.setPreloadCount('auto');
+assert.equal(imgs[12].dataset.imageState, 'idle');
+assert.equal(imgs[13].dataset.imageState, 'idle');
+assert.equal(imgs[15].dataset.imageState, 'idle');
+assert.equal(imgs[14].dataset.imageState, 'queued');
+""")

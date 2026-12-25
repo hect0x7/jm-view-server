@@ -51,16 +51,29 @@ def autostart_command() -> Optional[str]:
     return '"{}" --background'.format(exe)
 
 
+def _format_port_candidates(candidates) -> str:
+    if not candidates:
+        return ''
+    if len(candidates) == 1:
+        return str(candidates[0])
+    if candidates[0] == 80 and candidates[1] != 81:
+        if len(candidates) == 2:
+            return '80 及 {}'.format(candidates[1])
+        return '80 及 {}-{}'.format(candidates[1], candidates[-1])
+    return '{}-{}'.format(candidates[0], candidates[-1])
+
+
 def _port_available(host: str, port: int) -> bool:
     """不带 SO_REUSEADDR 试绑定，并确认本机回环上没有服务在监听。
 
     Windows 上 SO_REUSEADDR 允许重复绑定同一端口，单靠 make_server 成功与否
-    无法判断端口是否真的空闲。
+    无法判断端口是否真的空闲；Linux/macOS 非 root 绑定 <1024 端口可能抛 PermissionError，
+    统一捕获为不可用以便安全回退到高位端口。
     """
     try:
         with socket.create_connection(('127.0.0.1', port), timeout=0.3):
             return False
-    except OSError:
+    except (PermissionError, OSError):
         pass
     family = socket.AF_INET6 if ':' in host else socket.AF_INET
     sock = socket.socket(family, socket.SOCK_STREAM)
@@ -69,7 +82,7 @@ def _port_available(host: str, port: int) -> bool:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         sock.bind((host, port))
         return True
-    except OSError:
+    except (PermissionError, OSError):
         return False
     finally:
         sock.close()
@@ -113,11 +126,12 @@ class DesktopApp:
         return server
 
     def _pick_port(self, preferred: int, *, own_port: Optional[int] = None) -> int:
-        for port in desktop_config.candidate_ports(preferred):
+        candidates = desktop_config.candidate_ports(preferred)
+        for port in candidates:
             if port == own_port or _port_available(self.cfg['host'], port):
                 return port
-        raise OSError('端口 {}-{} 都被占用，请在设置中换一个端口'.format(
-            preferred, desktop_config.candidate_ports(preferred)[-1]))
+        raise OSError('端口 {} 都被占用或无权限，请在设置中换一个端口'.format(
+            _format_port_candidates(candidates)))
 
     def _activate_bound_server(self, server, httpd, port: int) -> None:
         self.server, self.httpd, self.port = server, httpd, port
@@ -146,13 +160,13 @@ class DesktopApp:
                 server.prepare(host=host, port=cand)
                 try:
                     httpd = _bind_http_server(host, cand, server.app)
-                except OSError as exc:
+                except (PermissionError, OSError) as exc:
                     last_err = exc
                     continue
                 self._activate_bound_server(server, httpd, cand)
                 return
-            raise last_err or OSError('端口 {}-{} 都被占用，请在设置中换一个端口'.format(
-                candidates[0], candidates[-1]))
+            raise last_err or OSError('端口 {} 都被占用或无权限，请在设置中换一个端口'.format(
+                _format_port_candidates(candidates)))
 
     def stop_server(self) -> None:
         with self._lock:
@@ -174,7 +188,7 @@ class DesktopApp:
                 new_server.prepare(host=host, port=port)
                 try:
                     new_httpd = _bind_http_server(host, port, new_server.app)
-                except OSError:
+                except (PermissionError, OSError):
                     logger.exception('bind on new port %s failed; keeping server on %s',
                                      port, old_port)
                     if old_port is not None:
@@ -189,7 +203,7 @@ class DesktopApp:
                 self.stop_server()
                 try:
                     self.start_server(target)
-                except OSError:
+                except (PermissionError, OSError):
                     logger.exception('restart on port %s failed, falling back', target)
                     self.start_server(None)
         self._refresh_tray()
@@ -212,6 +226,12 @@ class DesktopApp:
     def lan_url(self) -> str:
         server = self.server
         host = server.get_display_host() if server is not None else '127.0.0.1'
+        try:
+            is_default = int(self.port) == 80
+        except (TypeError, ValueError):
+            is_default = False
+        if is_default:
+            return 'http://{}'.format(host)
         return 'http://{}:{}'.format(host, self.port)
 
     def local_url(self, path: str = '/') -> str:
@@ -435,7 +455,7 @@ def print_banner(app: DesktopApp) -> None:
     print('=' * 48)
     print('{} v{} 桌面模式已启动'.format(APP_TITLE, __version__))
     print('共享目录 : {}'.format(app.cfg['root']))
-    print('本机访问 : {}'.format(app.local_url()))
+    print('本机访问 : {}'.format(app.local_url('')))
     print('局域网访问: {}'.format(app.lan_url))
     if not app.cfg['password']:
         print('提示     : 未设置密码，同一局域网内任何人都能访问（可用 jms -P <密码> 或在 desktop.json 中配置 password）')

@@ -70,6 +70,26 @@ function syncImageActionInsert() {
   imageActionInsert.hidden = readerMode !== 'double';
 }
 
+function isArchiveImageTarget(image) {
+  var src = image ? (image.getAttribute('data-original') || image.getAttribute('data-src') || image.src || '') : '';
+  var decoded = src;
+  try { decoded = decodeURIComponent(src); } catch (e) {}
+  if (decoded.indexOf('::') >= 0 || /\.(zip|cbz)(?:$|[/?#&])/i.test(decoded)) return true;
+  if (typeof readerConfig !== 'undefined' && readerConfig && readerConfig.isArchive) {
+    if (typeof ALBUM_RANGES !== 'undefined' && Array.isArray(ALBUM_RANGES) && image) {
+      var idx = imageActionPageIndex(image);
+      for (var i = 0; i < ALBUM_RANGES.length; i++) {
+        if (idx >= ALBUM_RANGES[i].start && idx <= ALBUM_RANGES[i].end) {
+          var rangePath = String(ALBUM_RANGES[i].path || '');
+          return rangePath === readerConfig.albumPath || rangePath.indexOf('::') >= 0 || /\.(zip|cbz)$/i.test(rangePath);
+        }
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
 async function openImageActions(image) {
   if (!imageActions || !image) return;
   if (window.JmvImageLoader) image = JmvImageLoader.currentImage(image);
@@ -83,10 +103,14 @@ async function openImageActions(image) {
   syncImageActionInsert();
   var favoriteButton = document.getElementById('imageActionFavorite');
   var status = document.getElementById('imageActionStatus');
-  favoriteButton.disabled = true;
-  favoriteButton.textContent = '正在读取收藏状态…';
-  favoriteButton.dataset.favorite = '';
+  var archiveOnly = isArchiveImageTarget(image);
   status.textContent = '';
+  if (favoriteButton) {
+    favoriteButton.hidden = archiveOnly;
+    favoriteButton.disabled = true;
+    favoriteButton.dataset.favorite = '';
+    if (!archiveOnly) favoriteButton.textContent = '正在读取收藏状态…';
+  }
   var current = String(parseInt(image.dataset.rotate || '0', 10) % 360);
   imageActions.querySelectorAll('[data-rotate]').forEach(function(button) {
     button.setAttribute('aria-pressed', button.dataset.rotate === current ? 'true' : 'false');
@@ -95,6 +119,7 @@ async function openImageActions(image) {
   imageActions.classList.add('show');
   imageActions.setAttribute('aria-hidden', 'false');
   imageActionClose.focus({preventScroll: true});
+  if (archiveOnly || !favoriteButton) return;
   try {
     var state = await JmvFavorites.read(image);
     if (version !== imageActionVersion) return;

@@ -15,10 +15,12 @@ var crumbsBlurTimer = null;
 function enablePathEdit() {
     var crumbsView = document.getElementById('crumbsView');
     var crumbsInput = document.getElementById('crumbsInput');
+    var archiveCrumbStatus = document.getElementById('archiveCrumbStatus');
     if (crumbsView && crumbsInput) {
         if (crumbsBlurTimer) { clearTimeout(crumbsBlurTimer); crumbsBlurTimer = null; }
         crumbsNavigating = false;
         crumbsView.style.display = 'none';
+        if (archiveCrumbStatus) archiveCrumbStatus.style.display = 'none';
         crumbsInput.style.display = 'block';
         crumbsInput.value = document.getElementById('currentPathText').getAttribute('data-path') || '';
         crumbsInput.focus();
@@ -30,8 +32,10 @@ function hidePathEdit(restoreFocus) {
     if (crumbsNavigating) return;
     var crumbsView = document.getElementById('crumbsView');
     var crumbsInput = document.getElementById('crumbsInput');
+    var archiveCrumbStatus = document.getElementById('archiveCrumbStatus');
     if (crumbsView && crumbsInput) {
         crumbsView.style.display = 'flex';
+        if (archiveCrumbStatus) archiveCrumbStatus.style.display = '';
         crumbsInput.style.display = 'none';
         if (restoreFocus && crumbsView.focus) crumbsView.focus({ preventScroll: true });
     }
@@ -253,11 +257,11 @@ renderColumnOperations(window.JmvPrefs ? window.JmvPrefs.get('browserOperations'
     var listView = document.querySelector('.list-view');
     if (!listView) return;
     var COLS_KEY = 'jmv-cols';
-    var VARS = { size: '--col-size', date: '--col-date', action: '--col-action', preview: '--col-preview' };
-    var MINW = { name: 120, size: 70, date: 110, action: 92, preview: 60 };
+    var VARS = { type: '--col-type', size: '--col-size', date: '--col-date', action: '--col-action', preview: '--col-preview' };
+    var MINW = { name: 120, type: 72, size: 70, date: 110, action: 92, preview: 60 };
     if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) MINW.action = 140;
-    var LEFT = { size: 'name', date: 'size', action: 'date', preview: 'action' };
-    var INDEX = { name: 0, size: 1, date: 2, action: 3, preview: 4 };
+    var LEFT = { type: 'name', size: 'type', date: 'size', action: 'date', preview: 'action' };
+    var INDEX = { name: 0, type: 1, size: 2, date: 3, action: 4, preview: 5 };
     // 恢复记忆
     var saved = {};
     try { saved = JSON.parse(localStorage.getItem(COLS_KEY)) || {}; } catch (e) {}
@@ -857,6 +861,7 @@ document.addEventListener('click', function(e) {
             var managePath = moreItem.dataset.managePath || '';
             var name = moreItem.dataset.name || '';
             if (action === 'download') downloadZip(path);
+            else if (action === 'archive-forget') forgetArchivePassword(moreItem.dataset.archivePath || '');
             else if (action === 'backfill-meta') backfillItemMetadata(path, name, moreItem.dataset.jmId || '', openerBtn);
             else if (action === 'rename') renameItem(managePath, name, openerBtn);
             else if (action === 'move') moveItem(managePath, name, { opener: openerBtn });
@@ -1223,6 +1228,7 @@ function toggleFileItemSelection(item) {
 var KNOWN_METADATA_FILES = {
     'meta_jm.yml': 'YAML',
     'meta_jm.json': 'JSON',
+    'metadata.json': 'JSON',
     'comicinfo.xml': 'XML',
     'metadata.opf': 'OPF'
 };
@@ -1422,7 +1428,7 @@ document.addEventListener('click', function (e) {
     if (!link) return;
     var item = link.closest('.file-item');
     var name = (item && item.dataset.name) || link.getAttribute('dirname') || link.textContent.trim();
-    if (!isMetadataFilename(name)) return;
+    if (!isMetadataFilename(name) && !(item && item.dataset.itemKind === 'metadata')) return;
     e.preventDefault();
     e.stopPropagation();
     openMetadataPreview(extractFileItemPath(item, link), name, link);
@@ -1435,7 +1441,19 @@ function handleFileItemClick(event, item) {
         toggleFileItemSelection(item);
         return;
     }
-    if (item.dataset.type === 'file' && isMetadataFilename(item.dataset.name)) {
+    if (item.dataset.archiveLocked === '1') {
+        event.preventDefault();
+        event.stopPropagation();
+        var lockedPath = item.dataset.archivePath || extractFileItemPath(item, item.querySelector('.card-name-link, .file-link'));
+        var lockedName = item.dataset.archiveName || item.dataset.name || '';
+        openArchiveUnlockModal({
+            archivePath: lockedPath,
+            archiveName: lockedName,
+            onUnlocked: function () { changeDir(lockedPath); }
+        });
+        return;
+    }
+    if (item.dataset.type === 'file' && (item.dataset.itemKind === 'metadata' || isMetadataFilename(item.dataset.name))) {
         event.preventDefault();
         var metaLink = item.querySelector('.card-name-link, .file-link');
         openMetadataPreview(extractFileItemPath(item, metaLink), item.dataset.name, item);
@@ -1960,11 +1978,14 @@ window.batchDownload = batchDownload;
     function formatPageBadge(pageCount, dirImageCount) {
         var total = Number(pageCount) || 0;
         var local = Number(dirImageCount) || 0;
-        if (!total) return local > 0 ? ('本目录 ' + local + ' 张') : '';
-        if (local > 0 && local !== total) {
-            return '全书 ' + total + ' 页 · 本目录 ' + local + ' 张';
+        if (!total) return local > 0 ? { text: '本目录 ' + local + ' 张', isWarn: false } : null;
+        if (local > 0 && local < total) {
+            return { text: '疑似缺页 · 本目录 ' + local + ' 张 / 全书 ' + total + ' 页', isWarn: true };
         }
-        return total + ' 页';
+        if (local > 0 && local > total) {
+            return { text: '全书 ' + total + ' 页 · 本目录 ' + local + ' 张', isWarn: false };
+        }
+        return { text: total + ' 页', isWarn: false };
     }
 
     function mk(tag, cls, text) {
@@ -2004,8 +2025,10 @@ window.batchDownload = batchDownload;
         var badges = mk('div', 'dir-meta-badges');
         if (meta.album_id) badges.appendChild(mk('span', 'dir-meta-badge is-brand', 'JM' + meta.album_id));
         if (meta.filename) badges.appendChild(mk('span', 'dir-meta-badge', meta.filename));
-        var pageLabel = formatPageBadge(meta.page_count, dirImageCount);
-        if (pageLabel) badges.appendChild(mk('span', 'dir-meta-badge', pageLabel));
+        var pageBadge = formatPageBadge(meta.page_count, dirImageCount);
+        if (pageBadge && pageBadge.text) {
+            badges.appendChild(mk('span', pageBadge.isWarn ? 'dir-meta-badge is-warn' : 'dir-meta-badge', pageBadge.text));
+        }
         var episodeCount = Math.max((meta.episodes && meta.episodes.length) || 0, Number(meta.episode_count || 0));
         if (episodeCount > 1) {
             badges.appendChild(mk('span', 'dir-meta-badge', '共 ' + episodeCount + ' 话'));
@@ -2486,14 +2509,254 @@ if (mobileViewBtn && mobileViewPanel) {
     }, {once: true, signal: pending.signal});
 })();
 
-// 看本入口也记录一次当前目录（可选项，进入过的目录都能回访）
+// 看本入口也记录一次当前目录，并在点击加密压缩包时先弹出解锁弹窗
 (function () {
     var _openJmView = window.openJmView;
     if (typeof _openJmView === 'function') {
-        window.openJmView = function () {
+        window.openJmView = function (quotedPath, fileType) {
+            var decoded = '';
+            try { decoded = decodeURIComponent(quotedPath || ''); } catch (e) { decoded = quotedPath || ''; }
+            var lockedItem = findLockedArchiveItem(decoded);
+            if (lockedItem) {
+                openArchiveUnlockModal({
+                    archivePath: lockedItem.dataset.archivePath || decoded,
+                    archiveName: lockedItem.dataset.archiveName || lockedItem.dataset.name || '',
+                    onUnlocked: function () {
+                        pushRecent(getCurPath());
+                        _openJmView.call(window, quotedPath, fileType);
+                    }
+                });
+                return;
+            }
             pushRecent(getCurPath());
             return _openJmView.apply(this, arguments);
         };
+    }
+
+    // 覆盖返回上级逻辑，支持压缩包内 `::` 虚拟路径逐级回退
+    window.goBack = function () {
+        if (window.JmvColumnView && window.JmvColumnView.isActive()) {
+            window.JmvColumnView.goBack();
+            return;
+        }
+        var cur = getCurPath();
+        changeDir(computeArchiveParentPath(cur));
+    };
+})();
+
+function computeArchiveParentPath(rawPath) {
+    var path = String(rawPath || '').replace(/\\/g, '/');
+    var sepIdx = path.indexOf('::');
+    if (sepIdx !== -1) {
+        var archivePart = path.slice(0, sepIdx);
+        var innerPart = path.slice(sepIdx + 2).replace(/^\/+|\/+$/g, '');
+        if (!innerPart) {
+            var lastSlash = archivePart.lastIndexOf('/');
+            return lastSlash > 0 ? archivePart.slice(0, lastSlash) : archivePart;
+        }
+        var innerSlash = innerPart.lastIndexOf('/');
+        if (innerSlash > 0) {
+            return archivePart + '::' + innerPart.slice(0, innerSlash);
+        }
+        return archivePart;
+    }
+    var trimmed = path.replace(/\/+$/, '');
+    var idx = trimmed.lastIndexOf('/');
+    if (idx > 0) {
+        var parent = trimmed.slice(0, idx);
+        return /^[a-zA-Z]:$/.test(parent) ? parent + '/' : parent;
+    }
+    return path + '/..';
+}
+
+function normalizeArchiveComparePath(p) {
+    return String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+}
+
+function findLockedArchiveItem(targetPath) {
+    var targetNorm = normalizeArchiveComparePath(targetPath);
+    if (!targetNorm) return null;
+    var items = document.querySelectorAll('.file-item[data-archive-locked="1"]');
+    for (var i = 0; i < items.length; i++) {
+        if (normalizeArchiveComparePath(items[i].dataset.archivePath) === targetNorm) {
+            return items[i];
+        }
+    }
+    return null;
+}
+
+var archiveUnlockState = null;
+var archiveUnlockRequestToken = 0;
+
+function closeArchiveUnlockModal() {
+    archiveUnlockRequestToken += 1;
+    var overlay = document.getElementById('archiveUnlockOverlay');
+    var input = document.getElementById('archiveUnlockInput');
+    var errEl = document.getElementById('archiveUnlockError');
+    var submitBtn = document.getElementById('archiveUnlockSubmit');
+    if (input) input.value = '';
+    if (errEl) { errEl.textContent = ''; errEl.hidden = true; }
+    if (submitBtn) submitBtn.disabled = false;
+    if (overlay) {
+        overlay.classList.remove('open');
+        overlay.setAttribute('aria-hidden', 'true');
+    }
+    archiveUnlockState = null;
+}
+
+function openArchiveUnlockModal(opts) {
+    var overlay = document.getElementById('archiveUnlockOverlay');
+    var nameEl = document.getElementById('archiveUnlockName');
+    var input = document.getElementById('archiveUnlockInput');
+    var remember = document.getElementById('archiveUnlockRemember');
+    var errEl = document.getElementById('archiveUnlockError');
+    var submitBtn = document.getElementById('archiveUnlockSubmit');
+    if (!overlay || !input) {
+        if (opts && opts.onUnlocked) opts.onUnlocked();
+        return;
+    }
+    var token = ++archiveUnlockRequestToken;
+    archiveUnlockState = Object.assign({}, opts || {}, { token: token });
+    if (nameEl) nameEl.textContent = archiveUnlockState.archiveName || archiveUnlockState.archivePath || '';
+    input.value = '';
+    if (remember) remember.checked = true;
+    if (errEl) { errEl.textContent = ''; errEl.hidden = true; }
+    if (submitBtn) submitBtn.disabled = false;
+    overlay.classList.add('open');
+    overlay.setAttribute('aria-hidden', 'false');
+    setTimeout(function () { input.focus(); }, 30);
+}
+window.openArchiveUnlockModal = openArchiveUnlockModal;
+
+function submitArchiveUnlock(archivePath, password, remember, errEl, submitBtn, onSuccess, isStale) {
+    if (errEl) { errEl.textContent = ''; errEl.hidden = true; }
+    if (submitBtn) submitBtn.disabled = true;
+    fetch('/api/archive/unlock', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: archivePath, password: password, remember: Boolean(remember) })
+    })
+    .then(function (resp) {
+        return resp.json().catch(function () { return {}; }).then(function (body) {
+            return { ok: resp.ok, body: body };
+        });
+    })
+    .then(function (res) {
+        if (typeof isStale === 'function' && isStale()) return;
+        if (submitBtn) submitBtn.disabled = false;
+        if (!res.ok) {
+            if (errEl) {
+                errEl.textContent = (res.body && res.body.error) || '密码错误，请重试';
+                errEl.hidden = false;
+            }
+            return;
+        }
+        if (typeof onSuccess === 'function') onSuccess(res.body);
+    })
+    .catch(function () {
+        if (typeof isStale === 'function' && isStale()) return;
+        if (submitBtn) submitBtn.disabled = false;
+        if (errEl) {
+            errEl.textContent = '网络请求失败，请稍后重试';
+            errEl.hidden = false;
+        }
+    });
+}
+
+function forgetArchivePassword(archivePath) {
+    if (!archivePath) return;
+    fetch('/api/archive/forget', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: archivePath })
+    })
+    .then(function (resp) {
+        if (!resp.ok) throw new Error('清除密码失败');
+        if (window.JmvToast) window.JmvToast('已清除该压缩包的记忆密码');
+        window.location.reload();
+    })
+    .catch(function (err) {
+        if (window.JmvToast) window.JmvToast((err && err.message) || '清除密码失败');
+    });
+}
+window.forgetArchivePassword = forgetArchivePassword;
+
+(function initArchiveUnlockHandlers() {
+    // 捕获阶段拦截加密压缩包的链接点击，确保早于 index.js 的 dirLinks 监听
+    document.addEventListener('click', function (e) {
+        if (selectMode) return;
+        var link = e.target.closest('.file-item[data-archive-locked="1"] a.file-link, .card-item[data-archive-locked="1"] a.card-name-link');
+        if (!link) return;
+        var item = link.closest('.file-item');
+        if (!item) return;
+        e.preventDefault();
+        e.stopPropagation();
+        var lockedPath = item.dataset.archivePath || extractFileItemPath(item, link);
+        var lockedName = item.dataset.archiveName || item.dataset.name || '';
+        openArchiveUnlockModal({
+            archivePath: lockedPath,
+            archiveName: lockedName,
+            onUnlocked: function () { changeDir(lockedPath); }
+        });
+    }, true);
+
+    var overlay = document.getElementById('archiveUnlockOverlay');
+    var form = document.getElementById('archiveUnlockForm');
+    var cancelBtn = document.getElementById('archiveUnlockCancel');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeArchiveUnlockModal);
+    if (overlay) {
+        overlay.addEventListener('click', function (e) {
+            if (e.target === overlay) closeArchiveUnlockModal();
+        });
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && overlay && overlay.classList.contains('open')) {
+            closeArchiveUnlockModal();
+        }
+    });
+    if (form) {
+        form.addEventListener('submit', function (e) {
+            e.preventDefault();
+            if (!archiveUnlockState || !archiveUnlockState.archivePath) return;
+            var input = document.getElementById('archiveUnlockInput');
+            var remember = document.getElementById('archiveUnlockRemember');
+            var errEl = document.getElementById('archiveUnlockError');
+            var submitBtn = document.getElementById('archiveUnlockSubmit');
+            var pwd = input ? input.value : '';
+            if (!pwd) return;
+            var cb = archiveUnlockState.onUnlocked;
+            var reqToken = ++archiveUnlockRequestToken;
+            archiveUnlockState.token = reqToken;
+            submitArchiveUnlock(archiveUnlockState.archivePath, pwd, remember ? remember.checked : true, errEl, submitBtn, function () {
+                closeArchiveUnlockModal();
+                if (typeof cb === 'function') cb();
+            }, function () {
+                return reqToken !== archiveUnlockRequestToken;
+            });
+        });
+    }
+
+    var inlineForm = document.getElementById('archiveInlineUnlockForm');
+    if (inlineForm) {
+        inlineForm.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var archivePath = inlineForm.dataset.archivePath || '';
+            var input = document.getElementById('archiveInlinePwd');
+            var remember = document.getElementById('archiveInlineRemember');
+            var errEl = document.getElementById('archiveInlineError');
+            var submitBtn = document.getElementById('archiveInlineSubmit');
+            if (!archivePath || !input || !input.value) return;
+            submitArchiveUnlock(archivePath, input.value, remember ? remember.checked : true, errEl, submitBtn, function () {
+                window.location.reload();
+            });
+        });
+    }
+
+    var forgetBtn = document.getElementById('archiveForgetBtn');
+    if (forgetBtn) {
+        forgetBtn.addEventListener('click', function () {
+            forgetArchivePassword(forgetBtn.dataset.archivePath || '');
+        });
     }
 })();
 

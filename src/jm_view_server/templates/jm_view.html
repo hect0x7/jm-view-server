@@ -52,8 +52,36 @@
   <span class="r-progress" id="topProg">-- / --</span>
 </div>
 
+<!-- 加密压缩包解锁卡片（archiveLocked 为 true 时展示） -->
+<section class="reader-archive-unlock" id="archiveUnlockStage" aria-labelledby="archiveUnlockTitle" {% if not data.get('archive_locked', False) %}hidden{% endif %}>
+  <div class="reader-archive-unlock-card">
+    <div class="reader-archive-unlock-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="4" y="11" width="16" height="10" rx="2.5"></rect>
+        <path d="M8 11V7.5a4 4 0 0 1 8 0V11"></path>
+        <circle cx="12" cy="16" r="1.2" fill="currentColor"></circle>
+      </svg>
+    </div>
+    <h1 id="archiveUnlockTitle" class="reader-archive-unlock-title">加密压缩包解锁</h1>
+    <p class="reader-archive-unlock-name" id="archiveUnlockName">{{ data.get('archive_name', '') or data.title or reader_title }}</p>
+    <form class="reader-archive-unlock-form" id="archiveUnlockForm" novalidate>
+      <label class="reader-archive-unlock-label" for="archiveUnlockPassword">解压密码</label>
+      <input type="password" id="archiveUnlockPassword" class="reader-archive-unlock-input" placeholder="请输入压缩包密码" autocomplete="current-password" required>
+      <label class="reader-archive-unlock-remember">
+        <input type="checkbox" id="archiveUnlockRemember" checked>
+        <span>记住密码（下次打开自动解锁）</span>
+      </label>
+      <p class="reader-archive-unlock-error" id="archiveUnlockError" role="alert" aria-live="assertive" hidden></p>
+      <div class="reader-archive-unlock-actions">
+        <button type="submit" class="reader-archive-unlock-submit" id="archiveUnlockSubmit">解锁并阅读</button>
+        <a href="{{ reader_back }}" class="reader-archive-unlock-back" data-reader-back>原路返回</a>
+      </div>
+    </form>
+  </div>
+</section>
+
 <!-- 图片流 -->
-<div class="stream" id="stream">
+<div class="stream" id="stream"{% if data.get('archive_locked', False) %} hidden{% endif %}>
   {% for image in data.images %}
   <div class="center scramble-page" id="page_{{ loop.index0 }}" data-page="{{ loop.index0 }}">
     <img class="lazyload page-img"
@@ -84,6 +112,7 @@
     <button id="tAutoNext" type="button" data-tip="自动连播" aria-label="自动连播下本" aria-pressed="false"></button>
     <button type="button" id="tFull" title="全屏阅读" data-tip="全屏阅读" aria-pressed="false"></button>
     <button id="tHelp" type="button" data-tip="快捷键帮助" aria-label="快捷键帮助">?</button>
+    <button id="tAutoTrim" type="button" data-tip="自动切白边" aria-label="自动切白边" aria-pressed="false"></button>
   </div>
   <div class="reader-tools-main">
     <a id="gotop" href="javascript:void(0)" data-tip="回到顶部" aria-label="回到顶部"></a>
@@ -104,20 +133,29 @@
         <button id="modeSingle" type="button" data-reader-mode="single" aria-pressed="false">
           <span class="reader-mode-icon" aria-hidden="true"></span><span>单页</span>
         </button>
-        <div class="reader-double-option">
-          <button id="modeDouble" type="button" data-reader-mode="double" aria-pressed="false" aria-expanded="false" aria-controls="readerDirectionControl">
-            <span class="reader-mode-icon" aria-hidden="true"></span><span>双页</span>
-            <svg class="reader-mode-chevron" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m4 6 4 4 4-4"/></svg>
-          </button>
-          <div class="reader-direction-control" id="readerDirectionControl" role="group" aria-label="双页排版方向" hidden>
-            <button type="button" data-reader-direction="ltr" aria-label="从左到右" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
-              <span>从左到右</span>
-            </button>
-            <button type="button" data-reader-direction="rtl" aria-label="从右到左" aria-pressed="false">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12H4m6-6-6 6 6 6"/></svg>
-              <span>从右到左</span>
-            </button>
+        <button id="modeDouble" type="button" data-reader-mode="double" aria-pressed="false" aria-expanded="false" aria-controls="readerDoubleOptions">
+          <span class="reader-mode-icon" aria-hidden="true"></span><span>双页</span>
+        </button>
+        <div class="reader-double-sub" id="readerDoubleOptions" hidden>
+          <div class="reader-double-sub-group">
+            <span class="reader-double-sub-label">浏览方式</span>
+            <div class="reader-double-style-control" id="readerDoubleStyleControl" role="group" aria-label="双页浏览方式">
+              <button id="modeDoubleScroll" type="button" data-reader-double-style="double" aria-pressed="false">连续下拉</button>
+              <button id="modeDoublePaged" type="button" data-reader-double-style="double_paged" aria-pressed="false">逐页翻页</button>
+            </div>
+          </div>
+          <div class="reader-double-sub-group">
+            <span class="reader-double-sub-label">阅读方向</span>
+            <div class="reader-direction-control" id="readerDirectionControl" role="group" aria-label="双页排版方向">
+              <button type="button" data-reader-direction="ltr" aria-label="从左到右" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 12h16m-6-6 6 6-6 6"/></svg>
+                <span>从左到右</span>
+              </button>
+              <button type="button" data-reader-direction="rtl" aria-label="从右到左" aria-pressed="false">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 12H4m6-6-6 6 6 6"/></svg>
+                <span>从右到左</span>
+              </button>
+            </div>
           </div>
         </div>
         <div class="reader-size-setting" role="group" aria-labelledby="readerSizeTitle">
@@ -237,6 +275,7 @@
       <button type="button" class="reader-help-close" id="readerHelpClose" aria-label="关闭快捷键帮助">×</button>
     </div>
     <div class="reader-shortcut-list" id="readerShortcutList"></div>
+    <p class="reader-help-gamepad-note">支持即插即用游戏手柄：摇杆 / LB·RB 翻页 · LT / RT 缩放 · Y 切模式 · Start 工具栏</p>
   </div>
 </div>
 
@@ -279,6 +318,7 @@
 </div>
 
 <script src="/static/js/app.js?t={{ randomArg }}"></script>
+<script src="/static/js/i18n.js?t={{ randomArg }}"></script>
 <script src="/static/js/sync.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-sync.js?t={{ randomArg }}"></script>
 <script src="/static/js/image-loader.js?t={{ randomArg }}"></script>
@@ -294,11 +334,17 @@
   'favorites': data.favorites|default(false),
   'dirImageCount': data.dir_image_count|default(0),
   'metadata': data.metadata|default(None),
-  'inferredJmId': data.inferred_jm_id|default('')
+  'inferredJmId': data.inferred_jm_id|default(''),
+  'isArchive': data.get('is_archive', False),
+  'archiveLocked': data.get('archive_locked', False),
+  'archivePath': data.get('archive_path', ''),
+  'archiveName': data.get('archive_name', '')
 } | tojson }}</script>
 <script src="/static/js/reader-core.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-preferences.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-modes.js?t={{ randomArg }}"></script>
+<script src="/static/js/reader-trim.js?t={{ randomArg }}"></script>
+<script src="/static/js/reader-gamepad.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-contact-sheet.js?t={{ randomArg }}"></script>
 {% if not data.favorites and not data.cut %}
 <script src="/static/js/reader-proof-engine.js?t={{ randomArg }}" defer></script>

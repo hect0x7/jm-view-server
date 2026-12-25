@@ -7,10 +7,10 @@ _LOOPBACK_DISPLAY_HOSTS = ('127.0.0.1', '[::1]', 'localhost')
 
 
 def lan_url(server, scheme=None, host=None):
-    """服务器自身的局域网访问地址，例如 ``http://192.0.2.8:8080``。
+    """服务器自身的局域网访问地址，例如 ``http://192.0.2.8`` 或 ``http://192.0.2.8:8080``。
 
     scheme 缺省取当前请求的协议（`--ssl` 时为 https）；项目没有反向代理场景，
-    请求协议即服务监听协议。
+    请求协议即服务监听协议。HTTP 80 端口与 HTTPS 443 端口省略默认端口。
     """
     if scheme is None:
         scheme = request.scheme if request else 'http'
@@ -18,6 +18,12 @@ def lan_url(server, scheme=None, host=None):
     if host is None:
         host = server.get_display_host()
     port = server.extra.get('port', server.DEFAULT_PORT)
+    try:
+        port_num = int(port)
+    except (TypeError, ValueError):
+        port_num = None
+    if (scheme == 'http' and port_num == 80) or (scheme == 'https' and port_num == 443):
+        return '{}://{}'.format(scheme, host)
     return '{}://{}:{}'.format(scheme, host, port)
 
 

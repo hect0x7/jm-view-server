@@ -1,15 +1,24 @@
+// 阅读器偏好定义已集中注册于 app.js 的 JMV_PREF_DEFS
 var readerConfigElement = document.getElementById('readerConfig');
 var readerConfig = JSON.parse(readerConfigElement.textContent);
 var readerModeTool = document.getElementById('readerModeTool');
 var readerModeTrigger = document.getElementById('tReaderMode');
 var readerModePop = document.getElementById('readerModePop');
 var modeDoubleButton = document.getElementById('modeDouble');
+var readerDoubleOptions = document.getElementById('readerDoubleOptions');
 var readerDirectionControl = document.getElementById('readerDirectionControl');
-var readerModeIcons = { scroll: 'scrollPages', single: 'singlePage', double: 'doublePage' };
+var readerModeIcons = { scroll: 'scrollPages', single: 'singlePage', double: 'doublePage', double_paged: 'doublePage' };
+var readerModeCustomIcons = {
+  double_paged: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/><path d="M7.5 10 5.5 12l2 2"/><path d="M16.5 10l2 2-2 2"/></svg>'
+};
+function getReaderModeIconSvg(mode) {
+  return readerModeCustomIcons[mode] || icon(readerModeIcons[mode] || 'scrollPages');
+}
 
 function setToolButtonContent(el, iconName, label) {
   if (!el) return;
-  el.innerHTML = icon(iconName) + (label ? '<span class="r-tool-label">' + label + '</span>' : '');
+  var svg = iconName && iconName.charAt(0) === '<' ? iconName : icon(iconName);
+  el.innerHTML = svg + (label ? '<span class="r-tool-label">' + label + '</span>' : '');
 }
 
 // 填充图标（app.js 的 icon() 可用）
@@ -47,10 +56,12 @@ document.getElementById('tHead').innerHTML = icon('panelTop');
 setToolButtonContent(document.getElementById('tMore'), 'more', '设置');
 document.getElementById('tSizeReset').innerHTML = icon('reset');
 document.getElementById('tAutoNext').innerHTML = icon('autoNext');
+var tAutoTrimButton = document.getElementById('tAutoTrim');
+if (tAutoTrimButton) tAutoTrimButton.innerHTML = icon('crop');
 var tGridButton = document.getElementById('tGrid');
 if (tGridButton) setToolButtonContent(tGridButton, 'grid', '目录');
 readerModePop.querySelectorAll('[data-reader-mode]').forEach(function(button) {
-  button.querySelector('.reader-mode-icon').innerHTML = icon(readerModeIcons[button.dataset.readerMode]);
+  button.querySelector('.reader-mode-icon').innerHTML = getReaderModeIconSvg(button.dataset.readerMode);
 });
 // 搜原本与原路返回图标（兼容 data-tip 与旧 title 属性）
 (function() {
@@ -139,10 +150,15 @@ var fill = document.getElementById('fill');
 var curPage = document.getElementById('curPage');
 var topProg = document.getElementById('topProg');
 var readerMode = window.JmvPrefs ? JmvPrefs.get('readerMode') : (localStorage.getItem('jmv-reader-mode') || 'scroll');
+var lastDoubleMode = readerMode === 'double_paged' ? 'double_paged' : 'double';
 var singleFit = window.JmvPrefs ? JmvPrefs.get('singleFit') : (localStorage.getItem('jmv-single-fit') || 'contain');
 var doubleWidthScale = window.JmvPrefs ? JmvPrefs.get('doubleWidthScale') : (function() {
   var saved = parseInt(localStorage.getItem('jmv-double-width-scale'), 10);
   return Math.max(50, Math.min(100, isNaN(saved) ? 98 : saved));
+})();
+var doublePagedScale = window.JmvPrefs ? JmvPrefs.get('doublePagedScale') : (function() {
+  var saved = parseInt(localStorage.getItem('jmv-double-paged-scale'), 10);
+  return Math.max(50, Math.min(100, isNaN(saved) ? 100 : saved));
 })();
 var readingDirection = window.JmvPrefs ? JmvPrefs.get('readingDirection') : (localStorage.getItem('jmv-reading-direction') || 'ltr');
 if (readingDirection !== 'rtl') readingDirection = 'ltr';
@@ -156,7 +172,7 @@ var doubleLayoutOriginalStyles = null;
 var viewportRestoreFrame = null;
 
 function captureReaderViewport() {
-  if (readerMode === 'single') return null;
+  if (readerMode === 'single' || readerMode === 'double_paged') return null;
   var index = currentPageIdx();
   var anchor = pages[index];
   return {
@@ -167,7 +183,7 @@ function captureReaderViewport() {
 }
 
 function restoreReaderViewport(snapshot) {
-  if (!snapshot || readerMode === 'single') return;
+  if (!snapshot || readerMode === 'single' || readerMode === 'double_paged') return;
   function adjust() {
     if (snapshot.anchor && snapshot.anchor.isConnected) {
       var delta = snapshot.anchor.getBoundingClientRect().top - snapshot.top;
@@ -225,9 +241,12 @@ function updateProgress(idx) {
     else curPage.textContent = displayLabel;
     curPage.setAttribute('aria-label', '第 ' + (p + 1) + ' / ' + TOTAL + ' 页，点击跳转页码');
   }
-  if (topProg) topProg.textContent = String(p + 1).padStart(2, '0') + ' / ' + TOTAL;
+  if (topProg) topProg.textContent = TOTAL > 0 ? String(p + 1).padStart(2, '0') + ' / ' + TOTAL : '00 / 0';
   if (typeof syncJumpPopSelection === 'function') syncJumpPopSelection(p, false);
   updateInsertPageButtonState();
+  if (TOTAL > 0 && window.JmvImageLoader && typeof JmvImageLoader.preloadAround === 'function') {
+    JmvImageLoader.preloadAround(p);
+  }
 }
 
 function onScroll() {
@@ -337,6 +356,7 @@ var rBottom = document.getElementById('rBottom');
 
 // 恢复状态
 var hidden = localStorage.getItem('jmv-prog-hidden') === '1';
+document.body.classList.toggle('reader-progress-hidden', hidden);
 if (hidden) {
   rBottom.classList.add('hidden');
   rBottom.inert = true;
@@ -350,6 +370,7 @@ document.documentElement.classList.remove('reader-progress-prehidden');
 
 function applyProgressHidden(value, persist) {
   var isHidden = !!value;
+  document.body.classList.toggle('reader-progress-hidden', isHidden);
   rBottom.classList.toggle('hidden', isHidden);
   rBottom.inert = isHidden;
   tProg.classList.toggle('active', !isHidden);
@@ -749,28 +770,44 @@ tMore.addEventListener('click', function(e) {
   else scheduleToolbarClose();
 });
 
-// ---------- 阅读方式与双页方向 ----------
+// ---------- 阅读方式与双页设置 ----------
 function setReaderDirectionOpen(open, restoreFocus) {
-  readerDirectionControl.hidden = !open;
-  modeDoubleButton.setAttribute('aria-expanded', String(open));
-  if (restoreFocus) modeDoubleButton.focus({ preventScroll: true });
+  var show = !!open;
+  if (readerDoubleOptions) readerDoubleOptions.hidden = !show;
+  if (readerDirectionControl) readerDirectionControl.hidden = !show;
+  if (modeDoubleButton) modeDoubleButton.setAttribute('aria-expanded', String(show));
+  if (restoreFocus && modeDoubleButton) {
+    modeDoubleButton.focus({ preventScroll: true });
+  }
 }
 
 function syncReaderModeControl() {
-  setToolButtonContent(readerModeTrigger, readerModeIcons[readerMode], '阅读方式');
+  setToolButtonContent(readerModeTrigger, getReaderModeIconSvg(readerMode), '阅读方式');
+  var inDouble = readerMode === 'double' || readerMode === 'double_paged';
+  if (inDouble) lastDoubleMode = readerMode;
   readerModePop.querySelectorAll('[data-reader-mode]').forEach(function(button) {
-    button.setAttribute('aria-pressed', String(button.dataset.readerMode === readerMode));
+    var modeKey = button.dataset.readerMode;
+    var pressed = modeKey === 'double' ? inDouble : modeKey === readerMode;
+    button.setAttribute('aria-pressed', String(pressed));
   });
-  if (readerMode !== 'double') {
-    var directionHadFocus = readerDirectionControl.contains(document.activeElement);
+  readerModePop.querySelectorAll('[data-reader-double-style]').forEach(function(button) {
+    button.setAttribute('aria-pressed', String(button.dataset.readerDoubleStyle === readerMode));
+  });
+  if (!inDouble) {
+    var subHost = readerDoubleOptions || readerDirectionControl;
+    var directionHadFocus = subHost && subHost.contains(document.activeElement);
     setReaderDirectionOpen(false);
-    if (directionHadFocus) readerModePop.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+    if (directionHadFocus) {
+      var activeBtn = readerModePop.querySelector('[data-reader-mode][aria-pressed="true"]');
+      if (activeBtn) activeBtn.focus({ preventScroll: true });
+    }
+  } else {
+    setReaderDirectionOpen(true);
   }
 }
 
 function closeReaderModePop(restoreFocus) {
   if (readerModePop.hidden) return;
-  setReaderDirectionOpen(false);
   readerModePop.hidden = true;
   readerModeTrigger.setAttribute('aria-expanded', 'false');
   if (restoreFocus) readerModeTrigger.focus({ preventScroll: true });
@@ -787,8 +824,11 @@ readerModeTrigger.addEventListener('click', function(event) {
   openToolbar();
   readerModePop.hidden = false;
   readerModeTrigger.setAttribute('aria-expanded', 'true');
+  var inDouble = readerMode === 'double' || readerMode === 'double_paged';
+  setReaderDirectionOpen(inDouble);
   if (event.detail === 0) {
-    readerModePop.querySelector('[data-reader-mode="' + readerMode + '"]').focus({ preventScroll: true });
+    var activeBtn = readerModePop.querySelector('[data-reader-mode="' + (inDouble ? 'double' : readerMode) + '"]');
+    if (activeBtn) activeBtn.focus({ preventScroll: true });
   }
 });
 readerModeTool.addEventListener('focusout', function(event) {
@@ -827,3 +867,87 @@ tHead.addEventListener('click', function(e) {
     applyHeaderHidden(willHide, true);
   });
 });
+
+// ---------- 加密压缩包阅读器直达解锁卡片 ----------
+(function initArchiveUnlockCard() {
+  if (!readerConfig || !readerConfig.archiveLocked) return;
+  var stage = document.getElementById('archiveUnlockStage');
+  var streamEl = document.getElementById('stream');
+  if (!stage) return;
+  document.body.classList.add('reader-archive-locked');
+  stage.hidden = false;
+  if (streamEl) streamEl.hidden = true;
+  var nameEl = document.getElementById('archiveUnlockName');
+  if (nameEl && readerConfig.archiveName) nameEl.textContent = readerConfig.archiveName;
+
+  var form = document.getElementById('archiveUnlockForm');
+  var passwordInput = document.getElementById('archiveUnlockPassword');
+  var rememberInput = document.getElementById('archiveUnlockRemember');
+  var errorEl = document.getElementById('archiveUnlockError');
+  var submitBtn = document.getElementById('archiveUnlockSubmit');
+  if (!form || !passwordInput) return;
+
+  var submitting = false;
+  function showError(msg) {
+    if (!errorEl) return;
+    errorEl.textContent = msg || '';
+    errorEl.hidden = !msg;
+  }
+
+  form.addEventListener('submit', function(e) {
+    e.preventDefault();
+    if (submitting) return;
+    var password = passwordInput.value;
+    if (!password) {
+      showError('请输入压缩包密码');
+      passwordInput.focus();
+      return;
+    }
+    submitting = true;
+    showError('');
+    if (submitBtn) {
+      submitBtn.disabled = true;
+      submitBtn.textContent = '解锁中...';
+    }
+    fetch('/api/archive/unlock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        path: readerConfig.archivePath || readerConfig.albumPath || '',
+        password: password,
+        remember: !!(rememberInput && rememberInput.checked)
+      })
+    })
+      .then(function(res) {
+        return res.json().catch(function() { return {}; }).then(function(body) {
+          return { ok: res.ok, body: body || {} };
+        });
+      })
+      .then(function(result) {
+        if (result.ok && result.body.status === 'ok') {
+          window.location.reload();
+          return;
+        }
+        submitting = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '解锁并阅读';
+        }
+        showError(result.body.error || '密码错误，请重试');
+        passwordInput.focus();
+        passwordInput.select();
+      })
+      .catch(function() {
+        submitting = false;
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = '解锁并阅读';
+        }
+        showError('网络错误，请稍后重试');
+      });
+  });
+
+  requestAnimationFrame(function() {
+    if (passwordInput && !passwordInput.disabled) passwordInput.focus();
+  });
+})();

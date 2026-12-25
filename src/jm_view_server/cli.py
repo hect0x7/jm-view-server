@@ -131,6 +131,17 @@ def build_run_kwargs(args):
     return kwargs
 
 
+def _format_url(scheme, host, port):
+    """格式化访问链接；HTTP 80 与 HTTPS 443 省略默认端口。"""
+    try:
+        port_num = int(port)
+    except (TypeError, ValueError):
+        port_num = None
+    if (scheme == 'http' and port_num == 80) or (scheme == 'https' and port_num == 443):
+        return '{}://{}'.format(scheme, host)
+    return '{}://{}:{}'.format(scheme, host, port)
+
+
 def print_banner(args):
     from . import runtime
     from .driver import get_lan_ip
@@ -139,10 +150,10 @@ def print_banner(args):
     print('=' * 48)
     print('jm-view-server v{} 已启动'.format(__version__))
     print('共享目录 : {}'.format(args.path))
-    print('本机访问 : {}://127.0.0.1:{}'.format(scheme, args.port))
+    print('本机访问 : {}'.format(_format_url(scheme, '127.0.0.1', args.port)))
     lan_url = None
     if args.host == '0.0.0.0':
-        lan_url = '{}://{}:{}'.format(scheme, lan_ip, args.port)
+        lan_url = _format_url(scheme, lan_ip, args.port)
         print('局域网访问: {}'.format(lan_url))
     if not args.password:
         print('提示     : 未设置密码, 任何人都能访问, 建议用 -P 设置密码')

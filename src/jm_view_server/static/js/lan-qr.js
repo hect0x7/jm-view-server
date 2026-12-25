@@ -111,6 +111,9 @@
     row.append(urlEl, copyBtn);
     info.append(hint, row, warn);
     container.append(plate, info);
+    if (window.JmvI18n && typeof window.JmvI18n.getLang === 'function' && window.JmvI18n.getLang() === 'en' && typeof window.JmvI18n.applyDom === 'function') {
+      window.JmvI18n.applyDom(container);
+    }
 
     return fetchLanQr().then(function (res) {
       code.appendChild(res.svg);

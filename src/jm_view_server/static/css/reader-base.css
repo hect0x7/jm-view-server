@@ -82,8 +82,7 @@ html.reader-header-prehidden .reader-top { display: none; }
 }
 .r-progress { font-family: var(--font-mono); font-size: 13px; color: var(--text-secondary); white-space: nowrap; }
 
-/* 图片流 */
-/* 无缝阅读：图片间零间距、无圆角阴影（对齐旧版看本的连续观感） */
+/* 图片流：下拉模式默认 0px 零缝拼接 */
 .stream { max-width: 800px; margin: 0 auto; padding: 0 0 120px; display: flex; flex-direction: column; gap: 0; user-select: none; -webkit-user-select: none; }
 .page-img { --reader-rotation-fit: var(--reader-quarter-turn-fit, 1); width: 100%; background: var(--bg-sunken); min-height: 200px; display: block; vertical-align: bottom; }
 .page-img.lazyload { opacity: 0; }
@@ -143,6 +142,7 @@ html.reader-progress-prehidden .r-bottom,
 .r-tools #tHead.active,
 .r-tools #tEye.active,
 .r-tools #tAutoNext.active,
+.r-tools #tAutoTrim.active,
 .r-tools #tFull.active,
 .r-tools #tGrid.active,
 .r-tools #tMore.active {
@@ -154,6 +154,7 @@ html.reader-progress-prehidden .r-bottom,
   .r-tools #tHead.active:hover,
   .r-tools #tEye.active:hover,
   .r-tools #tAutoNext.active:hover,
+  .r-tools #tAutoTrim.active:hover,
   .r-tools #tFull.active:hover,
   .r-tools #tGrid.active:hover,
   .r-tools #tMore.active:hover { background: var(--brand); }

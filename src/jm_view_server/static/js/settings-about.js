@@ -77,7 +77,8 @@
     else date = new Date(value);
     if (isNaN(date.getTime())) return '—';
     try {
-      return date.toLocaleString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+      var locale = (window.JmvI18n && window.JmvI18n.getLang() === 'en') ? 'en-US' : 'zh-CN';
+      return date.toLocaleString(locale, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
     } catch (e) { return date.toISOString().slice(0, 16).replace('T', ' '); }
   }
 
@@ -935,6 +936,170 @@
     });
   });
 
+  /* ---------------- OPDS 订阅源 ---------------- */
+
+  var opdsPanel = $('aboutOpdsPanel');
+  var opdsToggle = $('aboutOpdsEnabled');
+  var opdsDetails = $('aboutOpdsDetails');
+  var opdsCopyBtn = $('aboutOpdsCopy');
+  var opdsErrorEl = $('aboutOpdsError');
+
+  function renderOpdsError(message) {
+    if (!opdsPanel) return;
+    opdsPanel.setAttribute('data-enabled', 'error');
+    var badge = $('aboutOpdsBadge');
+    if (badge) {
+      badge.textContent = '加载失败';
+      badge.classList.remove('is-active');
+    }
+    if (opdsToggle) {
+      opdsToggle.setAttribute('aria-checked', 'false');
+      opdsToggle.disabled = true;
+    }
+    if (opdsDetails) opdsDetails.hidden = true;
+    if (opdsCopyBtn) opdsCopyBtn.disabled = true;
+    setText('aboutOpdsToggleDesc', '读取 OPDS 配置失败');
+    setText('aboutOpdsUrl', '—');
+    if (opdsErrorEl) {
+      opdsErrorEl.textContent = message || '无法读取 OPDS 配置，请刷新重试';
+      opdsErrorEl.hidden = false;
+    }
+  }
+
+  function renderOpds(cfg) {
+    if (!opdsPanel || !cfg) return;
+    state.opds = cfg;
+    var enabled = Boolean(cfg.enabled);
+    var editable = typeof cfg.editable === 'boolean' ? cfg.editable : state.loopback;
+    opdsPanel.setAttribute('data-enabled', enabled ? 'true' : 'false');
+    if (opdsErrorEl) {
+      opdsErrorEl.textContent = '';
+      opdsErrorEl.hidden = true;
+    }
+
+    var badge = $('aboutOpdsBadge');
+    if (badge) {
+      badge.textContent = enabled ? '已启用' : '已关闭';
+      badge.classList.toggle('is-active', enabled);
+    }
+    if (opdsToggle) {
+      opdsToggle.setAttribute('aria-checked', enabled ? 'true' : 'false');
+      opdsToggle.disabled = !editable;
+    }
+    if (opdsDetails) opdsDetails.hidden = !enabled;
+    if (opdsCopyBtn) opdsCopyBtn.disabled = !enabled;
+    setText(
+      'aboutOpdsToggleDesc',
+      editable
+        ? '默认开启；关闭后所有 /opds 入口将返回 404'
+        : '仅可在运行服务的电脑上开关'
+    );
+    var urlText = cfg.opds_url || (window.location.origin + '/opds');
+    setText('aboutOpdsUrl', urlText);
+    var authBadge = $('aboutOpdsAuthBadge');
+    if (authBadge) {
+      var requiresPassword = Boolean(cfg.requires_password);
+      authBadge.textContent = requiresPassword ? '需访问密码' : '局域网直连';
+      authBadge.classList.toggle('is-active', requiresPassword);
+    }
+    var readonlyNote = $('aboutOpdsRemoteNote');
+    if (readonlyNote) readonlyNote.hidden = editable;
+  }
+
+  function loadOpds(target) {
+    if (!opdsPanel) return Promise.resolve();
+    return api('GET', '/api/opds/config').then(function (res) {
+      if (!res.ok || !res.data || typeof res.data.enabled !== 'boolean') {
+        var msg = errorText(res, '无法读取 OPDS 配置，请刷新重试');
+        update(target, function () { renderOpdsError(msg); });
+        return;
+      }
+      update(target, function () { renderOpds(res.data); });
+    }).catch(function () {
+      update(target, function () { renderOpdsError('无法读取 OPDS 配置，请刷新重试'); });
+    });
+  }
+
+  if (opdsToggle) {
+    opdsToggle.addEventListener('click', function () {
+      var next = opdsToggle.getAttribute('aria-checked') !== 'true';
+      opdsToggle.setAttribute('aria-checked', next ? 'true' : 'false');
+      opdsToggle.disabled = true;
+      api('POST', '/api/opds/config', { enabled: next }).then(function (res) {
+        if (!res.ok || typeof res.data.enabled !== 'boolean') {
+          throw new Error(errorText(res, '保存 OPDS 设置失败（' + res.status + '）'));
+        }
+        update(opdsToggle, function () { renderOpds(res.data); });
+        toast(next ? '已启用 OPDS 订阅源' : '已关闭 OPDS 订阅源', 'success');
+      }).catch(function (err) {
+        opdsToggle.setAttribute('aria-checked', next ? 'false' : 'true');
+        toast((err && err.message) || '保存 OPDS 设置失败', 'error');
+      }).then(function () {
+        var editable = state.opds && typeof state.opds.editable === 'boolean' ? state.opds.editable : state.loopback;
+        opdsToggle.disabled = !editable;
+      });
+    });
+  }
+
+  if (opdsCopyBtn) {
+    opdsCopyBtn.addEventListener('click', function () {
+      var text = ($('aboutOpdsUrl') || {}).textContent || '';
+      if (!text || text === '—') return;
+      var copy = window.jmvCopyText || function () { return Promise.resolve(false); };
+      copy(text).then(function (ok) {
+        toast(ok ? 'OPDS 地址已复制' : '复制失败，请手动复制：' + text, ok ? 'success' : 'error');
+        if (!ok) return;
+        opdsCopyBtn.classList.add('is-copied');
+        opdsCopyBtn.innerHTML = ico('check') + '已复制';
+        setTimeout(function () {
+          opdsCopyBtn.classList.remove('is-copied');
+          opdsCopyBtn.innerHTML = ico('copy') + '复制地址';
+        }, 1500);
+      });
+    });
+  }
+
+  /* ---------------- 界面语言切换（#langSegment） ---------------- */
+
+  var langSegment = $('langSegment');
+
+  function syncLangSegment() {
+    if (!langSegment || typeof langSegment.querySelectorAll !== 'function') return;
+    var cur = window.JmvI18n ? window.JmvI18n.getLang() : 'zh';
+    langSegment.querySelectorAll('button[data-value]').forEach(function (btn) {
+      var active = btn.getAttribute('data-value') === cur;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', active ? 'true' : 'false');
+    });
+  }
+
+  if (langSegment) {
+    syncLangSegment();
+    if (typeof langSegment.addEventListener === 'function') {
+      langSegment.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('button[data-value]') : null;
+        if (!btn || !window.JmvI18n) return;
+        var next = btn.getAttribute('data-value');
+        if (next === window.JmvI18n.getLang()) return;
+        update(btn, function () {
+          window.JmvI18n.setLang(next);
+          syncLangSegment();
+        });
+      });
+    }
+    if (typeof window.addEventListener === 'function') {
+      window.addEventListener('jmv:lang-change', function (e) {
+        syncLangSegment();
+        if (window.JmvI18n && window.JmvI18n.getLang() === 'en') {
+          window.JmvI18n.applyDom(root);
+        }
+        if (e && e.detail && state.result) {
+          setText('aboutCheckedAt', formatTime(state.result.checked_at));
+        }
+      });
+    }
+  }
+
   /* ---------------- 初始化 ---------------- */
 
   // 供自动化测试验证更新日志渲染的安全性（只读工具函数，无副作用）
@@ -951,7 +1116,7 @@
 
   if (window.JmvLanQr) window.JmvLanQr.mount($('aboutQrMount'));
   loadInfo().then(function () {
-    return Promise.all([loadDesktop(null), loadResult(false, null)]);
+    return Promise.all([loadDesktop(null), loadResult(false, null), loadOpds(null)]);
   }).then(function () {
     loadSettings(null);
     resumeApplyIfRunning();

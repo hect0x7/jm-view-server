@@ -1,6 +1,190 @@
 (function () {
     'use strict';
 
+    var VIDEO_EXTS = {
+        mp4: 1, m4v: 1, mkv: 1, avi: 1, mov: 1, wmv: 1, webm: 1, flv: 1,
+        mpeg: 1, mpg: 1, ts: 1, mts: 1, m2ts: 1, '3gp': 1, ogv: 1
+    };
+    var META_FILENAMES = {
+        'comicinfo.xml': 1,
+        'meta_jm.yml': 1,
+        'meta_jm.json': 1,
+        'metadata.json': 1,
+        'metadata.opf': 1
+    };
+
+    var TAXONOMY_SVGS = {
+        folder: '<svg class="ico-svg ico-folder-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="ico-folder-fill" d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+        comic_dir: '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/></svg>',
+        series_dir: '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2 9 5-9 5-9-5 9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>',
+        archive: '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M10 4v2m0 3v2m0 3v2"/><rect x="8.5" y="16" width="3" height="2.5" rx="0.6"/></svg>',
+        archive_encrypted: '<svg class="ico-svg ico-lock-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect class="ico-lock-fill" x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+        image: '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.5"/><path d="m21 15-4.5-4.5a1.5 1.5 0 0 0-2.1 0L6 19"/></svg>',
+        video: '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 8h4M3 12h18M3 16h4M17 8h4M17 16h4"/></svg>',
+        metadata: '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h2m2 0h4M8 17h4m2 0h2"/></svg>',
+        file: '<svg class="ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>'
+    };
+    var LOCK_MINI_SVG = '<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+    var LINK_CORNER_HTML = '<span class="link-corner-mark" title="快捷方式" aria-hidden="true"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11 11 5M6 5h5v5"/></svg></span>';
+    var VIDEO_PLAY_HTML = '<span class="video-play-badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8.5 6.2a1 1 0 0 1 1.52-.85l8.8 5.8a1 1 0 0 1 0 1.7l-8.8 5.8A1 1 0 0 1 8.5 17.8V6.2z"/></svg></span>';
+
+    function isVideoFilename(name) {
+        var clean = String(name || '').trim();
+        var dot = clean.lastIndexOf('.');
+        if (dot <= 0) return false;
+        return Boolean(VIDEO_EXTS[clean.slice(dot + 1).toLowerCase()]);
+    }
+
+    function isMetaFilename(name) {
+        return Boolean(META_FILENAMES[String(name || '').trim().toLowerCase()]);
+    }
+
+    function resolveItemKind(file) {
+        if (!file) return 'file';
+        if (file.item_kind && Object.prototype.hasOwnProperty.call(TAXONOMY_SVGS, file.item_kind)) {
+            return file.item_kind;
+        }
+        if (file.is_link && file.link_broken) return 'file';
+        if (file.is_archive && !file.is_archive_entry) {
+            return file.archive_locked ? 'archive_encrypted' : 'archive';
+        }
+        if (file.type === 'dir') {
+            if (file.jm_view) return file.meta ? 'comic_dir' : 'folder';
+            if ((file.chapter_count && file.chapter_count > 0) || file.first_readable_path) return 'series_dir';
+            return 'folder';
+        }
+        if (typeof isImageName === 'function' && isImageName(file.name)) return 'image';
+        if (isVideoFilename(file.name) || (file.first_img_url && file.first_img_url.thumbnail_source === 'system')) return 'video';
+        if (isMetaFilename(file.name)) return 'metadata';
+        return 'file';
+    }
+
+    function resolveCoverKind(file, kind) {
+        if (file && file.cover_kind) return file.cover_kind;
+        var resolved = kind || resolveItemKind(file);
+        var hasThumb = Boolean(
+            (file && file.cover_thumb) ||
+            (file && file.first_img_url && (file.first_img_url.data_thumb || file.first_img_url.data_original))
+        );
+        if (!hasThumb) return 'none';
+        if (resolved === 'image') return 'image';
+        if (resolved === 'video') return 'video';
+        if (resolved === 'comic_dir' || resolved === 'series_dir' || resolved === 'archive') return 'comic';
+        return 'none';
+    }
+
+    function getTaxonomyIconSvg(kind) {
+        return TAXONOMY_SVGS[kind] || TAXONOMY_SVGS.file;
+    }
+
+    function buildColumnIcon(file, kind) {
+        var el = document.createElement('span');
+        el.className = 'column-item-icon';
+        el.dataset.itemKind = kind;
+        el.setAttribute('aria-hidden', 'true');
+        if (file.is_link) el.classList.add('is-link-icon');
+        if (file.is_link && file.link_broken) el.classList.add('is-broken');
+
+        var hasVideoThumb = kind === 'video' && file.first_img_url && file.first_img_url.data_thumb;
+        if (kind === 'video') {
+            el.classList.add('is-video-slot');
+            if (hasVideoThumb) el.classList.add('has-video-thumbnail');
+            else el.classList.add('thumbnail-failed');
+            el.innerHTML = getTaxonomyIconSvg('video');
+            if (hasVideoThumb) {
+                var preview = document.createElement('img');
+                preview.alt = '';
+                preview.loading = 'lazy';
+                preview.decoding = 'async';
+                preview.addEventListener('error', function () {
+                    if (typeof window.JmvRetrySystemThumbnail === 'function') {
+                        window.JmvRetrySystemThumbnail(preview);
+                    } else {
+                        preview.hidden = true;
+                        el.classList.add('thumbnail-failed');
+                    }
+                });
+                preview.src = file.first_img_url.data_thumb;
+                el.appendChild(preview);
+            }
+            el.insertAdjacentHTML('beforeend', VIDEO_PLAY_HTML);
+        } else {
+            el.innerHTML = getTaxonomyIconSvg(kind);
+        }
+
+        if (file.is_link) {
+            el.insertAdjacentHTML('beforeend', LINK_CORNER_HTML);
+        }
+        return { el: el, hasVideoThumb: Boolean(hasVideoThumb) };
+    }
+
+    function buildColumnBadges(file, kind) {
+        var wrap = document.createElement('span');
+        wrap.className = 'column-item-badges';
+        wrap.setAttribute('aria-hidden', 'true');
+
+        if (file.meta) {
+            var stamp = document.createElement('span');
+            stamp.className = 'jm-stamp column-jm-stamp' + (file.meta.is_jm_source === false ? ' is-external' : '');
+            stamp.textContent = file.meta.stamp_label || 'JM';
+            wrap.appendChild(stamp);
+            if (file.meta.format_badge) {
+                var fmtTag = document.createElement('span');
+                fmtTag.className = 'column-meta-fmt';
+                fmtTag.textContent = file.meta.format_badge;
+                wrap.appendChild(fmtTag);
+            }
+        }
+
+        if (kind === 'archive_encrypted') {
+            var lockBadge = document.createElement('span');
+            lockBadge.className = 'taxonomy-badge is-archive-locked';
+            lockBadge.innerHTML = LOCK_MINI_SVG + '<span></span>';
+            lockBadge.querySelector('span').textContent = file.archive_format || 'ZIP';
+            wrap.appendChild(lockBadge);
+        } else if (kind === 'archive') {
+            var fmtBadge = document.createElement('span');
+            fmtBadge.className = 'taxonomy-badge is-archive';
+            fmtBadge.textContent = file.archive_format || 'ZIP';
+            wrap.appendChild(fmtBadge);
+            if (file.chapter_count && file.chapter_count > 0) {
+                var archCh = document.createElement('span');
+                archCh.className = 'taxonomy-badge is-series';
+                archCh.textContent = file.chapter_count + ' 话';
+                wrap.appendChild(archCh);
+            }
+        } else if (kind === 'series_dir' && file.chapter_count && file.chapter_count > 0) {
+            var chBadge = document.createElement('span');
+            chBadge.className = 'taxonomy-badge is-series';
+            chBadge.textContent = file.chapter_count + ' 话';
+            wrap.appendChild(chBadge);
+        } else if (kind === 'metadata') {
+            var metaBadge = document.createElement('span');
+            metaBadge.className = 'taxonomy-badge is-meta';
+            metaBadge.textContent = 'META';
+            wrap.appendChild(metaBadge);
+        }
+
+        if (file.is_link && file.link_broken) {
+            var brokenBadge = document.createElement('span');
+            brokenBadge.className = 'taxonomy-badge is-broken';
+            brokenBadge.textContent = '失效';
+            wrap.appendChild(brokenBadge);
+        }
+
+        return wrap.childNodes.length ? wrap : null;
+    }
+
+    window.JmvFileTaxonomy = {
+        resolveKind: resolveItemKind,
+        resolveCoverKind: resolveCoverKind,
+        iconSvg: getTaxonomyIconSvg,
+        isVideoFilename: isVideoFilename,
+        isMetaFilename: isMetaFilename,
+        buildColumnIcon: buildColumnIcon,
+        buildColumnBadges: buildColumnBadges
+    };
+
     var state = {
         active: false,
         initialized: false,
@@ -71,11 +255,29 @@
         };
     }
 
+    var COLUMN_KIND_RANK = {
+        series_dir: 1,
+        comic_dir: 2,
+        archive: 3,
+        archive_encrypted: 4,
+        folder: 5,
+        image: 6,
+        video: 7,
+        metadata: 8,
+        file: 9
+    };
+
     function sortColumnFiles(files, sort) {
         if (!Array.isArray(files) || files.length <= 1) return files.slice();
         var col = (sort && sort.column) || 'date';
         var dir = (sort && sort.direction) || 'desc';
         return files.slice().sort(function (a, b) {
+            if (col === 'type') {
+                var rankA = a.link_broken ? 10 : (COLUMN_KIND_RANK[a.item_kind] || 9);
+                var rankB = b.link_broken ? 10 : (COLUMN_KIND_RANK[b.item_kind] || 9);
+                if (rankA !== rankB) return dir === 'asc' ? (rankA - rankB) : (rankB - rankA);
+                return String(a.name || '').trim().localeCompare(String(b.name || '').trim(), undefined, { numeric: true, sensitivity: 'base' });
+            }
             var isDirA = a.type === 'dir';
             var isDirB = b.type === 'dir';
             if (isDirA && !isDirB) return -1;
@@ -86,8 +288,8 @@
             }
             var valA = 0, valB = 0;
             if (col === 'size') {
-                valA = parseColumnSize(a.size);
-                valB = parseColumnSize(b.size);
+                valA = parseColumnSize(a.content_size || a.size);
+                valB = parseColumnSize(b.content_size || b.size);
             } else if (col === 'date') {
                 valA = new Date(String(a.ctime || '').trim().replace(' ', 'T')).getTime();
                 valB = new Date(String(b.ctime || '').trim().replace(' ', 'T')).getTime();
@@ -269,7 +471,9 @@
 
         var entry = {
             status: 'loading', files: [], meta: null, canJmView: false, dirImageCount: 0,
-            defaultSortField: 'date', defaultSortDir: 'desc', error: '', promise: null
+            defaultSortField: 'date', defaultSortDir: 'desc',
+            isArchive: false, isReadOnly: false, archiveLocked: false, archivePath: '', archiveName: '', archiveHasPassword: false,
+            error: '', promise: null
         };
         state.cache[path] = entry;
         entry.promise = fetch('/api/list_files?path=' + encodeURIComponent(path), {
@@ -285,6 +489,12 @@
             entry.dirImageCount = Number(data.currentDirImageCount) || 0;
             entry.defaultSortField = data.default_sort_field || 'date';
             entry.defaultSortDir = data.default_sort_dir || 'desc';
+            entry.isArchive = Boolean(data.isArchive);
+            entry.isReadOnly = Boolean(data.isReadOnly);
+            entry.archiveLocked = Boolean(data.archiveLocked);
+            entry.archivePath = data.archivePath || '';
+            entry.archiveName = data.archiveName || '';
+            entry.archiveHasPassword = Boolean(data.archiveHasPassword);
             entry.error = '';
             entry.promise = null;
             return entry;
@@ -393,9 +603,15 @@
         if (target) target.focus({ preventScroll: true });
     }
 
+    function isMetadataEntry(file) {
+        if (!file) return false;
+        if (file.item_kind === 'metadata') return true;
+        return typeof window.isMetadataFilename === 'function' ? window.isMetadataFilename(file.name) : isMetaFilename(file.name);
+    }
+
     function openFile(file, opener) {
-        if (!file) return;
-        if (file.type !== 'dir' && typeof window.isMetadataFilename === 'function' && window.isMetadataFilename(file.name) && typeof window.openMetadataPreview === 'function') {
+        if (!file || file.link_broken) return;
+        if (file.type !== 'dir' && isMetadataEntry(file) && typeof window.openMetadataPreview === 'function') {
             window.openMetadataPreview(itemPath(file), file.name, opener);
             return;
         }
@@ -443,43 +659,59 @@
         var menu = document.createElement('div');
         menu.className = 'column-operation-menu';
         menu.setAttribute('role', 'menu');
+        var parentEntry = state.cache[path];
+        var inReadOnlyArchive = Boolean((parentEntry && (parentEntry.isReadOnly || parentEntry.isArchive)) || file.is_archive_entry);
+        var isArchiveFile = Boolean(file.is_archive && !file.is_archive_entry);
+        var isLockedArchive = Boolean(file.archive_locked);
+
         if (file.type === 'dir' && !file.link_broken) {
-            addOperation(menu, '进入文件夹', function () { navigateInto(path, file); });
-        } else if (file.type !== 'dir') {
-            if (typeof window.isMetadataFilename === 'function' && window.isMetadataFilename(file.name) && typeof window.openMetadataPreview === 'function') {
+            addOperation(menu, isLockedArchive ? '解锁压缩包' : '进入文件夹', function () { navigateInto(path, file); });
+        } else if (file.type !== 'dir' && !file.link_broken) {
+            if (isMetadataEntry(file) && typeof window.openMetadataPreview === 'function') {
                 addOperation(menu, '查看元数据', function () { window.openMetadataPreview(itemPath(file), file.name, trigger); });
             }
             addOperation(menu, '下载文件', function () { if (file.href) window.location.href = file.href; });
         }
-        if (file.jm_view && (file.type === 'dir' || isImageName(file.name))) {
+        if (isLockedArchive) {
+            addOperation(menu, '看本', function () {
+                promptArchiveUnlock(file.archive_path || itemPath(file), file.name, path, itemPath(file), function () {
+                    openJmView(encodeURIComponent(itemPath(file)), 'dir');
+                });
+            });
+        } else if (file.jm_view && (file.type === 'dir' || isImageName(file.name))) {
             addOperation(menu, '看本', function () { openJmView(encodeURIComponent(itemPath(file)), file.type); });
         } else if (file.type === 'dir' && file.first_readable_path) {
             addOperation(menu, '看本', function () { openJmView(encodeURIComponent(file.first_readable_path), 'dir'); });
         }
-        if (file.type === 'dir' && file.jm_view) {
-            addOperation(menu, file.meta ? '更新漫画信息' : '补全漫画信息', function () {
-                backfillItemMetadata(file.quoted_path, file.name,
-                    file.meta ? file.meta.photo_id || file.meta.album_id : file.inferred_jm_id, trigger);
-            });
+        if (file.type === 'dir' && file.jm_view && !isLockedArchive) {
+            if (!inReadOnlyArchive && !isArchiveFile) {
+                addOperation(menu, file.meta ? '更新漫画信息' : '补全漫画信息', function () {
+                    backfillItemMetadata(file.quoted_path, file.name,
+                        file.meta ? file.meta.photo_id || file.meta.album_id : file.inferred_jm_id, trigger);
+                });
+            }
             addOperation(menu, '打包下载', function () { downloadZip(file.quoted_path); });
         }
-        addOperation(menu, '重命名', function () { renameItem(file.manage_quoted_path, file.name, trigger); });
-        addOperation(menu, '移动到…', function () {
-            var opts = moveOptions(path, file);
-            opts.opener = trigger;
-            moveItem(file.manage_quoted_path, file.name, opts);
-        });
-        if (!file.link_broken) {
-            var revealLabel = (window.browserConfig && window.browserConfig.revealLabel) || '在文件管理器中显示';
-            addOperation(menu, revealLabel, function () { openDir(encodeURIComponent(itemPath(file))); });
+        if (!inReadOnlyArchive) {
+            addOperation(menu, '重命名', function () { renameItem(file.manage_quoted_path, file.name, trigger); });
+            addOperation(menu, '移动到…', function () {
+                var opts = moveOptions(path, file);
+                opts.opener = trigger;
+                moveItem(file.manage_quoted_path, file.name, opts);
+            });
+            if (!file.link_broken) {
+                var revealLabel = (window.browserConfig && window.browserConfig.revealLabel) || '在文件管理器中显示';
+                addOperation(menu, revealLabel, function () { openDir(encodeURIComponent(itemPath(file))); });
+            }
+            addOperation(menu, '移入回收站', function (menuEvent) {
+                deleteItem({
+                    stopPropagation: function () {},
+                    preventDefault: function () {},
+                    currentTarget: trigger
+                }, file.manage_quoted_path, file.name);
+            }, true);
         }
-        addOperation(menu, '移入回收站', function (menuEvent) {
-            deleteItem({
-                stopPropagation: function () {},
-                preventDefault: function () {},
-                currentTarget: trigger
-            }, file.manage_quoted_path, file.name);
-        }, true);
+        if (!menu.children.length) return;
 
         document.body.appendChild(menu);
         state.operationMenu = menu;
@@ -523,6 +755,23 @@
         view.classList.toggle('column-ops-enabled', state.operationsVisible);
     }
 
+    function promptArchiveUnlock(archivePath, archiveName, parentPath, targetPath, onUnlocked) {
+        if (typeof window.openArchiveUnlockModal !== 'function') {
+            if (typeof onUnlocked === 'function') onUnlocked();
+            return;
+        }
+        window.openArchiveUnlockModal({
+            archivePath: archivePath || targetPath,
+            archiveName: archiveName || basename(archivePath || targetPath),
+            onUnlocked: function () {
+                if (parentPath) delete state.cache[parentPath];
+                if (targetPath) delete state.cache[targetPath];
+                if (archivePath) delete state.cache[archivePath];
+                if (typeof onUnlocked === 'function') onUnlocked();
+            }
+        });
+    }
+
     function navigateInto(parentPath, file, options) {
         options = options || {};
         if (!file || file.type !== 'dir' || file.link_broken) return;
@@ -530,6 +779,34 @@
         if (parentIndex < 0) return;
 
         var childPath = itemPath(file);
+        if (file.archive_locked) {
+            promptArchiveUnlock(file.archive_path || childPath, file.name, parentPath, childPath, function () {
+                var unlockedFile = Object.assign({}, file, { archive_locked: false });
+                ensureDirectory(parentPath).catch(function () { return null; }).then(function () {
+                    navigateInto(parentPath, unlockedFile, options);
+                });
+            });
+            return;
+        }
+
+        // 已处于当前目标子目录且已就绪时，避免重复推入历史栈与无效重绘
+        if (state.trail.length === parentIndex + 2 && samePath(state.trail[parentIndex + 1], childPath)) {
+            var existingChild = state.cache[childPath];
+            if (existingChild && existingChild.status === 'ready' && !existingChild.archiveLocked) {
+                state.selectedByPath[parentPath] = childPath;
+                state.selectedKeyByPath[parentPath] = itemKey(file);
+                setCurrentPath(childPath);
+                render();
+                if (options.focusFirst) {
+                    window.requestAnimationFrame(function () {
+                        var first = document.querySelector('.finder-column.is-active .column-item-main');
+                        if (first) first.focus({ preventScroll: true });
+                    });
+                }
+                return;
+            }
+        }
+
         var version = ++state.requestVersion;
         state.trail = state.trail.slice(0, parentIndex + 1);
         state.selectedByPath[parentPath] = childPath;
@@ -544,6 +821,12 @@
         ensureDirectory(childPath).then(function (entry) {
             if (version !== state.requestVersion || !samePath(getActivePath(), childPath)) return;
             render();
+            if (entry.archiveLocked) {
+                promptArchiveUnlock(entry.archivePath || childPath, entry.archiveName || file.name, parentPath, childPath, function () {
+                    retryPath(childPath);
+                });
+                return;
+            }
             if (options.focusFirst) {
                 window.requestAnimationFrame(function () {
                     var first = document.querySelector('.finder-column.is-active .column-item-main');
@@ -557,13 +840,25 @@
     }
 
     function makeEntry(path, file, isSelected, isTabStop, active) {
+        var kind = resolveItemKind(file);
+        var coverKind = resolveCoverKind(file, kind);
         var hasJmMeta = Boolean(file.meta);
         var isExternalMeta = hasJmMeta && file.meta.is_jm_source === false;
         var displayTitle = (hasJmMeta && file.meta.display_title) ? file.meta.display_title : file.name;
         var wrapper = document.createElement('div');
-        wrapper.className = 'column-entry' + (isSelected ? ' is-selected' : '') + (hasJmMeta ? ' has-jm-meta' : '') + (isExternalMeta ? ' is-external-meta' : '');
+        wrapper.className = 'column-entry'
+            + (isSelected ? ' is-selected' : '')
+            + (hasJmMeta ? ' has-jm-meta' : '')
+            + (isExternalMeta ? ' is-external-meta' : '')
+            + ((kind === 'archive' || kind === 'archive_encrypted') ? ' is-archive-item' : '')
+            + (kind === 'archive_encrypted' ? ' is-archive-locked' : '')
+            + (file.is_link && file.link_broken ? ' is-link-broken' : '');
         wrapper.dataset.managePath = decodeURIComponent(file.manage_quoted_path);
         wrapper.dataset.name = file.name;
+        wrapper.dataset.itemKind = kind;
+        wrapper.dataset.coverKind = coverKind;
+        wrapper.dataset.isLink = file.is_link ? '1' : '0';
+        wrapper.dataset.linkBroken = file.link_broken ? '1' : '0';
 
         var main = document.createElement('button');
         main.type = 'button';
@@ -583,30 +878,13 @@
         main.dataset.path = itemPath(file);
         main.dataset.key = itemKey(file);
         main.dataset.type = file.type;
+        main.dataset.itemKind = kind;
         main.tabIndex = isTabStop ? 0 : -1;
 
-        var fileIcon = document.createElement('span');
-        fileIcon.className = 'column-item-icon';
-        if (file.is_link) fileIcon.innerHTML = icon('link');
-        else if (hasJmMeta && file.type === 'dir') {
-            fileIcon.classList.add('is-jm-stamp');
-            if (isExternalMeta) fileIcon.classList.add('is-external');
-            fileIcon.setAttribute('aria-hidden', 'true');
-            fileIcon.textContent = file.meta.stamp_label || 'JM';
-        } else if (file.type === 'dir') fileIcon.innerHTML = icon('folder');
-        else fileIcon.innerHTML = isImageName(file.name) ? icon('images') : icon('file');
-
-        if (file.first_img_url && file.first_img_url.thumbnail_source === 'system') {
-            fileIcon.classList.add('has-video-thumbnail');
+        var builtIcon = buildColumnIcon(file, kind);
+        var fileIcon = builtIcon.el;
+        if (builtIcon.hasVideoThumb) {
             main.classList.add('has-video-thumbnail');
-            fileIcon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 8 6 4-6 4z"/></svg>';
-            var preview = document.createElement('img');
-            preview.alt = '';
-            preview.loading = 'lazy';
-            preview.decoding = 'async';
-            preview.addEventListener('error', function () { window.JmvRetrySystemThumbnail(preview); });
-            preview.src = file.first_img_url.data_thumb;
-            fileIcon.appendChild(preview);
         }
 
         var name = document.createElement('span');
@@ -618,17 +896,15 @@
         arrow.setAttribute('aria-hidden', 'true');
         arrow.textContent = file.type === 'dir' && !file.link_broken ? '›' : '';
 
-        var hasPendingMeta = !hasJmMeta && file.type === 'dir' && Boolean(file.jm_view) && Boolean(file.inferred_jm_id);
+        var parentEntry = state.cache[path];
+        var isReadOnlyEntry = Boolean((parentEntry && (parentEntry.isReadOnly || parentEntry.isArchive)) || file.is_archive || file.is_archive_entry);
+        var hasPendingMeta = !isReadOnlyEntry && !hasJmMeta && file.type === 'dir' && Boolean(file.jm_view) && Boolean(file.inferred_jm_id);
 
         main.appendChild(fileIcon);
         main.appendChild(name);
-        if (hasJmMeta && file.meta.format_badge) {
-            main.classList.add('has-meta-fmt');
-            var fmtTag = document.createElement('span');
-            fmtTag.className = 'column-meta-fmt';
-            fmtTag.setAttribute('aria-hidden', 'true');
-            fmtTag.textContent = file.meta.format_badge;
-            main.appendChild(fmtTag);
+        var badges = buildColumnBadges(file, kind);
+        if (badges) {
+            main.appendChild(badges);
         }
         if (hasPendingMeta) {
             main.classList.add('has-pending-meta');
@@ -639,7 +915,7 @@
             selectEntry(path, file, file.type !== 'dir');
             if (file.type === 'dir') {
                 navigateInto(path, file);
-            } else if (typeof window.isMetadataFilename === 'function' && window.isMetadataFilename(file.name) && typeof window.openMetadataPreview === 'function') {
+            } else if (!file.link_broken && isMetadataEntry(file) && typeof window.openMetadataPreview === 'function') {
                 window.openMetadataPreview(itemPath(file), file.name, main);
             }
         });
@@ -720,42 +996,41 @@
 
     // 只有正在浏览的目录可以批量操作，父列仍用于导航。
     function makeBatchEntry(file, checked) {
+        var kind = resolveItemKind(file);
+        var coverKind = resolveCoverKind(file, kind);
         var hasJmMeta = Boolean(file.meta);
         var isExternalMeta = hasJmMeta && file.meta.is_jm_source === false;
         var displayTitle = (hasJmMeta && file.meta.display_title) ? file.meta.display_title : file.name;
         var row = document.createElement('label');
-        row.className = 'column-entry column-choice' + (checked ? ' is-selected' : '') + (hasJmMeta ? ' has-jm-meta' : '') + (isExternalMeta ? ' is-external-meta' : '');
+        row.className = 'column-entry column-choice'
+            + (checked ? ' is-selected' : '')
+            + (hasJmMeta ? ' has-jm-meta' : '')
+            + (isExternalMeta ? ' is-external-meta' : '')
+            + (file.is_link && file.link_broken ? ' is-link-broken' : '');
         row.dataset.managePath = decodeURIComponent(file.manage_quoted_path);
         row.dataset.name = file.name;
         row.dataset.type = file.type;
+        row.dataset.itemKind = kind;
+        row.dataset.coverKind = coverKind;
+        row.dataset.isLink = file.is_link ? '1' : '0';
+        row.dataset.linkBroken = file.link_broken ? '1' : '0';
         var box = document.createElement('input');
         box.type = 'checkbox';
         box.className = 'row-select';
         box.dataset.path = file.manage_quoted_path;
         box.dataset.downloadPath = file.quoted_path;
         box.checked = checked;
-        var glyph = document.createElement('span');
-        glyph.className = 'column-item-icon';
-        glyph.setAttribute('aria-hidden', 'true');
-        if (hasJmMeta && !file.is_link && file.type === 'dir') {
-            glyph.classList.add('is-jm-stamp');
-            if (isExternalMeta) glyph.classList.add('is-external');
-            glyph.textContent = file.meta.stamp_label || 'JM';
-        } else {
-            glyph.innerHTML = icon(file.is_link ? 'link' : file.type === 'dir' ? 'folder' : isImageName(file.name) ? 'images' : 'file');
-        }
+        var glyph = buildColumnIcon(file, kind).el;
         var name = document.createElement('span');
         name.className = 'column-item-name';
         name.textContent = displayTitle;
         row.title = hasJmMeta && displayTitle !== file.name ? (displayTitle + ' (' + file.name + ')') : displayTitle;
-        row.append(box, glyph, name);
-        if (hasJmMeta && file.meta.format_badge) {
-            row.classList.add('has-meta-fmt');
-            var fmtTag = document.createElement('span');
-            fmtTag.className = 'column-meta-fmt';
-            fmtTag.setAttribute('aria-hidden', 'true');
-            fmtTag.textContent = file.meta.format_badge;
-            row.appendChild(fmtTag);
+        row.appendChild(box);
+        row.appendChild(glyph);
+        row.appendChild(name);
+        var badges = buildColumnBadges(file, kind);
+        if (badges) {
+            row.appendChild(badges);
         }
         if (window.JmvRecyclePending && window.JmvRecyclePending.indexOf(row.dataset.managePath) !== -1) {
             window.setRecycleItemPending(row, true);
@@ -806,6 +1081,25 @@
             list.appendChild(makeLoadingSkeleton());
         } else if (entry.status === 'error') {
             list.appendChild(makeState(entry.error || '目录加载失败', path, true));
+        } else if (entry.archiveLocked) {
+            var lockBox = document.createElement('div');
+            lockBox.className = 'column-state column-archive-locked';
+            var lockText = document.createElement('div');
+            lockText.textContent = '压缩包已加密，请输入密码解锁';
+            lockBox.appendChild(lockText);
+            var unlockBtn = document.createElement('button');
+            unlockBtn.type = 'button';
+            unlockBtn.className = 'btn btn-primary btn-sm';
+            unlockBtn.textContent = '输入密码解锁';
+            unlockBtn.addEventListener('click', function () {
+                var parentIdx = state.trail.findIndex(function (p) { return samePath(p, path); }) - 1;
+                var parentPath = parentIdx >= 0 ? state.trail[parentIdx] : '';
+                promptArchiveUnlock(entry.archivePath || path, entry.archiveName || basename(path), parentPath, path, function () {
+                    retryPath(path);
+                });
+            });
+            lockBox.appendChild(unlockBtn);
+            list.appendChild(lockBox);
         } else {
             var files = filteredFiles;
             if (!files.length) {
@@ -837,6 +1131,63 @@
         return column;
     }
 
+    function computeColumnSignature(path, active, batchSelection) {
+        var entry = state.cache[path] || { status: 'loading', files: [] };
+        var keyword = active ? String(elements().filter && elements().filter.value || '').trim().toLowerCase() : '';
+        var sort = entry.status === 'ready' ? effectiveSortFor(path, entry) : null;
+        return {
+            pathKey: normalized(path),
+            status: entry.status,
+            archiveLocked: Boolean(entry.archiveLocked),
+            error: entry.error || '',
+            filesRef: entry.files,
+            filesLen: Array.isArray(entry.files) ? entry.files.length : 0,
+            sortKey: sort ? (sort.column + ':' + sort.direction) : '',
+            keyword: keyword,
+            isBatch: Boolean(batchSelection)
+        };
+    }
+
+    function sameColumnSignature(a, b) {
+        if (!a || !b) return false;
+        if (a.isBatch || b.isBatch) return false;
+        return a.pathKey === b.pathKey
+            && a.status === b.status
+            && a.archiveLocked === b.archiveLocked
+            && a.error === b.error
+            && a.filesRef === b.filesRef
+            && a.filesLen === b.filesLen
+            && a.sortKey === b.sortKey
+            && a.keyword === b.keyword;
+    }
+
+    function syncColumnInPlace(colEl, path, active) {
+        colEl.classList.toggle('is-active', active);
+        colEl.classList.remove('is-entering');
+        var entry = state.cache[path];
+        if (!entry || entry.status !== 'ready') return;
+        var selectedKey = selectedItemKey(path, entry.files);
+        var entries = Array.from(colEl.querySelectorAll('.column-entry'));
+        var hasVisibleSelection = entries.some(function (entryEl) {
+            var btn = entryEl.querySelector('.column-item-main');
+            return Boolean(btn && btn.dataset.key === selectedKey);
+        });
+        entries.forEach(function (entryEl, idx) {
+            var btn = entryEl.querySelector('.column-item-main');
+            var selected = Boolean(btn && btn.dataset.key === selectedKey);
+            entryEl.classList.toggle('is-selected', selected);
+            if (btn) {
+                btn.setAttribute('aria-selected', selected ? 'true' : 'false');
+                var tabStop = active && (selected || (!hasVisibleSelection && idx === 0));
+                btn.tabIndex = tabStop ? 0 : -1;
+            }
+            var moreBtn = entryEl.querySelector('.column-more-button');
+            if (moreBtn) moreBtn.tabIndex = active ? 0 : -1;
+            var pendingBtn = entryEl.querySelector('.column-pending-btn');
+            if (pendingBtn) pendingBtn.tabIndex = active ? 0 : -1;
+        });
+    }
+
     var previousVisiblePaths = [];
     var lastActivePath = '';
     function render() {
@@ -850,11 +1201,25 @@
             if (filterClear) filterClear.hidden = true;
         }
         lastActivePath = activePath;
-        // 渲染前记录既有各列滚动位置，避免重建回顶
+        // 渲染前安全停放摘要条，避免移除旧列时丢失 #columnMetaStrip 节点
+        if (controls.metaStrip && controls.track.contains(controls.metaStrip) && controls.view) {
+            controls.view.insertBefore(controls.metaStrip, controls.track);
+        }
+        // 记录既有各列 DOM 与滚动位置，原地复用未变更的父列，杜绝点击闪烁与滚动丢失
         var savedScroll = {};
-        controls.track.querySelectorAll('.finder-column[data-path]').forEach(function (col) {
-            var listEl = col.querySelector('.finder-column-list');
-            if (listEl) savedScroll[normalized(col.dataset.path)] = listEl.scrollTop;
+        var existingColsByKey = {};
+        var existingPlaceholders = [];
+        Array.from(controls.track.children).forEach(function (child) {
+            if (child.classList.contains('is-placeholder')) {
+                existingPlaceholders.push(child);
+                return;
+            }
+            if (child.dataset && child.dataset.path) {
+                var colKey = normalized(child.dataset.path);
+                existingColsByKey[colKey] = child;
+                var listEl = child.querySelector('.finder-column-list');
+                if (listEl) savedScroll[colKey] = listEl.scrollTop;
+            }
         });
         var paths = visibleTrail();
         var prevSet = {};
@@ -865,29 +1230,63 @@
         if (state.batchMode) {
             batchSelection = new Set();
             var previous = controls.track.querySelector('.finder-column.is-active');
-            if (previous && previous.dataset.path === getActivePath()) {
+            if (previous && samePath(previous.dataset.path, activePath)) {
                 previous.querySelectorAll('.row-select:checked').forEach(function (box) {
                     batchSelection.add(box.dataset.path);
                 });
             }
         }
-        controls.track.innerHTML = '';
+
+        var desired = [];
+        var desiredSet = new Set();
+        var activeColEl = null;
         paths.forEach(function (path, index) {
             var active = index === paths.length - 1;
-            var colEl = renderColumn(path, active, active ? batchSelection : null);
             var key = normalized(path);
-            if (previousVisiblePaths.length && !prevSet[key]) {
-                colEl.classList.add('is-entering');
+            var sig = computeColumnSignature(path, active, active ? batchSelection : null);
+            var existing = existingColsByKey[key];
+            var colEl;
+            var reused = false;
+            if (existing && sameColumnSignature(existing._jmvSig, sig)) {
+                colEl = existing;
+                reused = true;
+                syncColumnInPlace(colEl, path, active);
+            } else {
+                colEl = renderColumn(path, active, active ? batchSelection : null);
+                colEl._jmvSig = sig;
+                if (previousVisiblePaths.length && !prevSet[key]) {
+                    colEl.classList.add('is-entering');
+                }
             }
-            controls.track.appendChild(colEl);
-            if (savedScroll[key]) {
-                var listEl = colEl.querySelector('.finder-column-list');
-                if (listEl) listEl.scrollTop = savedScroll[key];
+            if (active) activeColEl = colEl;
+            desired.push({ node: colEl, key: key, reused: reused });
+            desiredSet.add(colEl);
+        });
+        for (var pIdx = paths.length; pIdx < state.visibleLimit; pIdx++) {
+            var placeholder = existingPlaceholders.shift() || renderPlaceholderColumn();
+            desired.push({ node: placeholder, key: '', reused: true });
+            desiredSet.add(placeholder);
+        }
+
+        // 先移除不再需要的列，再原地对齐顺序，已在原位的父列绝不摘除/移动
+        Array.from(controls.track.children).forEach(function (child) {
+            if (!desiredSet.has(child)) {
+                controls.track.removeChild(child);
             }
         });
-        for (var index = paths.length; index < state.visibleLimit; index++) {
-            controls.track.appendChild(renderPlaceholderColumn());
-        }
+        desired.forEach(function (item, idx) {
+            var currentAtIdx = controls.track.children[idx];
+            if (currentAtIdx !== item.node) {
+                controls.track.insertBefore(item.node, currentAtIdx || null);
+            }
+            if (item.key && savedScroll[item.key]) {
+                var listEl = item.node.querySelector('.finder-column-list');
+                if (listEl && listEl.scrollTop !== savedScroll[item.key]) {
+                    listEl.scrollTop = savedScroll[item.key];
+                }
+            }
+        });
+
         previousVisiblePaths = paths.slice();
         setCurrentPath(activePath);
         var activeEntry = state.cache[activePath];
@@ -898,16 +1297,19 @@
             var activeSort = effectiveSortFor(activePath, activeEntry);
             window.syncSortSelectUI(activeSort.column, activeSort.direction);
         }
-        renderColumnMetaStrip(controls.metaStrip, activeEntry, activePath);
+        renderColumnMetaStrip(controls.metaStrip, activeEntry, activePath, activeColEl, controls);
         if (state.batchMode) updateBatchCount();
     }
 
-    function renderColumnMetaStrip(strip, activeEntry, activePath) {
+    function renderColumnMetaStrip(strip, activeEntry, activePath, activeColEl, controls) {
         if (!strip) return;
         var meta = activeEntry && activeEntry.status === 'ready' ? activeEntry.meta : null;
-        if (!meta) {
+        if (!meta || !activeColEl) {
             strip.innerHTML = '';
             strip.hidden = true;
+            if (controls && controls.view && strip.parentNode !== controls.view) {
+                controls.view.insertBefore(strip, controls.track || null);
+            }
             return;
         }
         strip.innerHTML = '';
@@ -950,6 +1352,11 @@
                 if (typeof openJmView === 'function') openJmView(encodeURIComponent(activePath), 'dir');
             });
             strip.appendChild(readBtn);
+        }
+        // 将摘要条直接嵌入右侧激活列头部下方，左栏与轨道高度完全零推挤
+        var listNode = activeColEl.querySelector('.finder-column-list');
+        if (strip.parentNode !== activeColEl || strip.nextSibling !== listNode) {
+            activeColEl.insertBefore(strip, listNode || null);
         }
         strip.hidden = false;
     }

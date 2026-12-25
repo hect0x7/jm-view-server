@@ -62,7 +62,7 @@ def validate_entry(key, value):
         return f'{kind}:{identity}', scope, None
     if kind == 'preference':
         if identity == 'readerMode':
-            valid = isinstance(value, str) and value in ('scroll', 'single', 'double')
+            valid = isinstance(value, str) and value in ('scroll', 'single', 'double', 'double_paged')
         elif identity == 'readingDirection':
             valid = isinstance(value, str) and value in ('ltr', 'rtl')
         elif identity == 'doubleWidthScale':

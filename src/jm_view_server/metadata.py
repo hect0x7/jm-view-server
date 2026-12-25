@@ -16,6 +16,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 METADATA_CANDIDATES: Tuple[Tuple[str, str], ...] = (
     ('meta_jm.yml', 'yaml'),
     ('meta_jm.json', 'json'),
+    ('metadata.json', 'json'),
     ('ComicInfo.xml', 'comicinfo'),
     ('metadata.opf', 'opf'),
 )
@@ -176,6 +177,12 @@ def _normalize_structured_metadata(raw: Dict[str, Any], fmt: str, filename: str)
         source_url = f'https://18comic.vip/album/{album_id}/'
 
     default_source = 'jmcomic' if fmt in ('yaml', 'json') else fmt
+    raw_page_count = raw.get('page_count')
+    if raw_page_count is None:
+        raw_page_count = raw.get('pages', 0)
+    raw_authors = raw.get('authors')
+    if not raw_authors:
+        raw_authors = raw.get('author') or raw.get('artist') or raw.get('writer')
     return {
         'schema_version': _as_int(raw.get('schema_version', 1), 1),
         'source': _as_str(raw.get('source')) or default_source,
@@ -184,13 +191,13 @@ def _normalize_structured_metadata(raw: Dict[str, Any], fmt: str, filename: str)
         'scope': _as_str(raw.get('scope')) or 'album',
         'album_id': album_id,
         'series_id': _as_str(raw.get('series_id')) or '0',
-        'name': _as_str(raw.get('name')),
-        'authors': _as_str_list(raw.get('authors')),
+        'name': _as_str(raw.get('name') or raw.get('title')),
+        'authors': _as_str_list(raw_authors),
         'tags': _as_str_list(raw.get('tags')),
         'works': _as_str_list(raw.get('works')),
         'actors': _as_str_list(raw.get('actors')),
-        'description': _as_str(raw.get('description')),
-        'page_count': _as_int(raw.get('page_count', 0), 0),
+        'description': _as_str(raw.get('description') or raw.get('summary')),
+        'page_count': _as_int(raw_page_count, 0),
         'episode_count': episode_count,
         'pub_date': _normalize_pub_date(raw.get('pub_date')),
         'update_date': _normalize_pub_date(raw.get('update_date')),
@@ -384,28 +391,8 @@ def _supplement_opf_fields(raw: Dict[str, Any], filepath: str) -> Dict[str, Any]
     return data
 
 
-def parse_metadata_file(filepath: str, fmt: str) -> Optional[Dict[str, Any]]:
-    filename = os.path.basename(filepath)
-    jm_read = _get_jmcomic_attr('read_metadata_file')
-    if jm_read is not None:
-        try:
-            loaded = jm_read(filepath)
-        except Exception:
-            loaded = None
-        if not isinstance(loaded, dict) or not loaded:
-            return None
-        if fmt == 'comicinfo':
-            loaded = _postprocess_comicinfo(loaded)
-        elif fmt == 'opf':
-            loaded = _supplement_opf_fields(loaded, filepath)
-        return _normalize_structured_metadata(loaded, fmt=fmt, filename=filename)
-
-    try:
-        with open(filepath, 'rb') as f:
-            raw_bytes = f.read()
-    except OSError:
-        return None
-
+def parse_metadata_bytes(raw_bytes: bytes, fmt: str, filename: str) -> Optional[Dict[str, Any]]:
+    """Parse comic metadata directly from in-memory bytes (used for disk files and archives)."""
     try:
         if fmt == 'yaml':
             text = raw_bytes.decode('utf-8-sig')
@@ -432,6 +419,31 @@ def parse_metadata_file(filepath: str, fmt: str) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
     return None
+
+
+def parse_metadata_file(filepath: str, fmt: str) -> Optional[Dict[str, Any]]:
+    filename = os.path.basename(filepath)
+    jm_read = _get_jmcomic_attr('read_metadata_file')
+    if jm_read is not None and filename.lower() != 'metadata.json':
+        try:
+            loaded = jm_read(filepath)
+        except Exception:
+            loaded = None
+        if not isinstance(loaded, dict) or not loaded:
+            return None
+        if fmt == 'comicinfo':
+            loaded = _postprocess_comicinfo(loaded)
+        elif fmt == 'opf':
+            loaded = _supplement_opf_fields(loaded, filepath)
+        return _normalize_structured_metadata(loaded, fmt=fmt, filename=filename)
+
+    try:
+        with open(filepath, 'rb') as f:
+            raw_bytes = f.read()
+    except OSError:
+        return None
+
+    return parse_metadata_bytes(raw_bytes, fmt=fmt, filename=filename)
 
 
 def build_display_title(meta: Optional[Dict[str, Any]], dirname: str = '') -> str:
@@ -613,6 +625,15 @@ def attach_episode_local_paths(
         return out
 
     if not current_dir:
+        out['episodes'] = [dict(ep, local_path=None, downloaded=False) for ep in raw_episodes if isinstance(ep, dict)]
+        return out
+
+    from .archives import InvalidArchivePathError, parse_archive_path
+    try:
+        if parse_archive_path(current_dir) is not None:
+            out['episodes'] = [dict(ep, local_path=None, downloaded=False) for ep in raw_episodes if isinstance(ep, dict)]
+            return out
+    except InvalidArchivePathError:
         out['episodes'] = [dict(ep, local_path=None, downloaded=False) for ep in raw_episodes if isinstance(ep, dict)]
         return out
 
@@ -801,8 +822,73 @@ class MetadataStore:
                 found.append(candidate)
         return found
 
+    def _read_archive_dir_metadata(self, archive_path: str, inner_path: str) -> Optional[Dict[str, Any]]:
+        from .archives import (
+            ArchiveError,
+            ArchivePasswordRequiredError,
+            ArchiveWrongPasswordError,
+            archive_manager,
+        )
+
+        try:
+            index = archive_manager.get_index(archive_path)
+        except ArchiveError:
+            return None
+
+        files_in_dir = index.children_files.get(inner_path, ())
+        if not files_in_dir:
+            return None
+
+        by_lower = {entry.name.lower(): entry for entry in files_in_dir}
+        archive_norm = os.path.normcase(os.path.abspath(archive_path))
+        for fname, fmt in METADATA_CANDIDATES:
+            entry = by_lower.get(fname.lower())
+            if entry is None:
+                continue
+            if entry.encrypted and not archive_manager.has_password(archive_path):
+                continue
+
+            stamp = (index.mtime_ns, index.size, entry.crc, entry.size)
+            key = f'{archive_norm}::{entry.inner_path}'
+            with self._lock:
+                cached = self._cache.get(key)
+                if cached is not None and cached[0] == stamp:
+                    self._cache.move_to_end(key)
+                    if cached[1] is not None:
+                        return cached[1]
+                    continue
+
+            try:
+                raw_bytes = archive_manager.read_entry_bytes(archive_path, entry.inner_path)
+            except (ArchivePasswordRequiredError, ArchiveWrongPasswordError):
+                continue
+            except ArchiveError:
+                continue
+
+            parsed = parse_metadata_bytes(raw_bytes, fmt=fmt, filename=entry.name)
+            with self._lock:
+                self._cache[key] = (stamp, parsed)
+                self._cache.move_to_end(key)
+                while len(self._cache) > self.max_entries:
+                    self._cache.popitem(last=False)
+
+            if parsed is not None:
+                return parsed
+        return None
+
     def read_dir_metadata(self, dir_path: str) -> Optional[Dict[str, Any]]:
-        if not dir_path or not os.path.isdir(dir_path):
+        if not dir_path:
+            return None
+
+        from .archives import InvalidArchivePathError, parse_archive_path
+        try:
+            parsed_archive = parse_archive_path(dir_path)
+        except InvalidArchivePathError:
+            return None
+        if parsed_archive is not None:
+            return self._read_archive_dir_metadata(*parsed_archive)
+
+        if not os.path.isdir(dir_path):
             return None
 
         for candidate in self.find_metadata_files(dir_path):
@@ -840,7 +926,23 @@ class MetadataStore:
     def invalidate(self, dir_path: str) -> None:
         if not dir_path:
             return
+        from .archives import InvalidArchivePathError, is_virtual_archive_path, split_virtual_path
+        archive_prefix = None
+        if is_virtual_archive_path(dir_path):
+            try:
+                archive_path, _, _ = split_virtual_path(dir_path)
+                archive_prefix = os.path.normcase(os.path.abspath(archive_path)) + '::'
+            except InvalidArchivePathError:
+                return
+        elif dir_path.lower().endswith(('.zip', '.cbz')):
+            archive_prefix = os.path.normcase(os.path.abspath(dir_path)) + '::'
+
         with self._lock:
+            if archive_prefix:
+                stale = [k for k in self._cache if k.startswith(archive_prefix)]
+                for k in stale:
+                    self._cache.pop(k, None)
+                return
             for fname, _ in METADATA_CANDIDATES:
                 key = os.path.normcase(os.path.abspath(os.path.join(dir_path, fname)))
                 self._cache.pop(key, None)
@@ -1016,6 +1118,10 @@ def backfill_dir_metadata(
     metadata_store: Optional[MetadataStore] = None,
 ) -> Dict[str, Any]:
     """为单个本地漫画目录拉取 JM 元数据并落盘。"""
+    from .archives import ARCHIVE_READONLY_ERROR, is_archive_file, is_virtual_archive_path
+    if is_virtual_archive_path(dir_path) or is_archive_file(dir_path):
+        raise ValueError(ARCHIVE_READONLY_ERROR)
+
     abs_dir = os.path.abspath(dir_path)
     if not os.path.isdir(abs_dir):
         raise FileNotFoundError(f'目录不存在: {abs_dir}')
@@ -1093,7 +1199,7 @@ def _is_image_filename(name: str) -> bool:
     if '.' not in name:
         return False
     ext = name.rsplit('.', 1)[-1].lower()
-    return ext in ('jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp')
+    return ext in ('jpg', 'jpeg', 'png', 'gif', 'bmp', 'tiff', 'webp', 'avif')
 
 
 def discover_comic_dirs(root_dir: str, recursive: bool = True) -> List[str]:
@@ -1138,6 +1244,10 @@ def backfill_tree_metadata(
     metadata_store: Optional[MetadataStore] = None,
 ) -> Dict[str, Any]:
     """批量扫描目录树，为存量漫画目录提取 JM ID 并补写元数据。"""
+    from .archives import ARCHIVE_READONLY_ERROR, is_archive_file, is_virtual_archive_path
+    if is_virtual_archive_path(root_dir) or is_archive_file(root_dir):
+        raise ValueError(ARCHIVE_READONLY_ERROR)
+
     store = metadata_store or MetadataStore()
     comic_dirs = discover_comic_dirs(root_dir, recursive=recursive)
     targets_list = _normalize_backfill_targets(targets)

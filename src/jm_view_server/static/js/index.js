@@ -52,10 +52,24 @@ function getDefaultSort() {
 const SORT_LABELS = {
     'name:asc': '名称 ↑',
     'name:desc': '名称 ↓',
+    'type:asc': '类型 ↑',
+    'type:desc': '类型 ↓',
     'date:desc': '日期 ↓',
     'date:asc': '日期 ↑',
     'size:desc': '大小 ↓',
     'size:asc': '大小 ↑',
+};
+
+const ITEM_KIND_RANK = {
+    series_dir: 1,
+    comic_dir: 2,
+    archive: 3,
+    archive_encrypted: 4,
+    folder: 5,
+    image: 6,
+    video: 7,
+    metadata: 8,
+    file: 9,
 };
 
 function syncSortSelectUI(col, direction) {
@@ -141,6 +155,15 @@ function applySort(col, direction, savePref) {
     syncSortSelectUI(col, direction);
 
     const comparator = (a, b) => {
+        if (col === 'type') {
+            const rankA = a.dataset.linkBroken === '1' ? 10 : (ITEM_KIND_RANK[a.dataset.itemKind] || 9);
+            const rankB = b.dataset.linkBroken === '1' ? 10 : (ITEM_KIND_RANK[b.dataset.itemKind] || 9);
+            if (rankA !== rankB) return direction === 'asc' ? (rankA - rankB) : (rankB - rankA);
+            const nameA = a.dataset.name || '';
+            const nameB = b.dataset.name || '';
+            return nameA.trim().localeCompare(nameB.trim(), undefined, { numeric: true, sensitivity: 'base' });
+        }
+
         // 文件夹始终置顶
         const isDirA = a.dataset.type === 'dir';
         const isDirB = b.dataset.type === 'dir';

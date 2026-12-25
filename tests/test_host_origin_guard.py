@@ -125,3 +125,36 @@ def test_sec_fetch_site_and_referer_rules(app_client):
             'Referer': 'http://127.0.0.1:8080/jm_view?path=foo',
         },
     ).status_code == 200
+
+
+def test_opds_blocks_cross_site_requests_allows_native_clients(server):
+    from urllib.parse import quote
+    from jm_view_server.routes.opds import register_opds_routes
+
+    register_opds_routes(server.app, server)
+    client = server.app.test_client()
+    root_path = server.file_manager.default_path
+    q_root = quote(root_path, safe='')
+
+    for url in (
+        '/opds',
+        f'/opds/browse?path={q_root}',
+        f'/opds/page?path={q_root}&page=0',
+        f'/opds/thumb?path={q_root}',
+        f'/opds/download?path={q_root}',
+    ):
+        assert client.get(
+            url,
+            headers={'Host': '127.0.0.1:8080', 'Sec-Fetch-Site': 'cross-site'},
+        ).status_code == 403
+        assert client.get(
+            url,
+            headers={'Host': '127.0.0.1:8080', 'Referer': 'https://attacker.example/steal.html'},
+        ).status_code == 403
+
+    # 原生 OPDS 客户端不发 Sec-Fetch-Site / Referer -> 放行
+    assert client.get('/opds', headers={'Host': '127.0.0.1:8080'}).status_code == 200
+    assert client.get(
+        '/opds',
+        headers={'Host': '127.0.0.1:8080', 'Sec-Fetch-Site': 'same-origin'},
+    ).status_code == 200

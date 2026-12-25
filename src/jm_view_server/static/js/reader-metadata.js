@@ -34,11 +34,14 @@
   function formatPageBadge(pageCount, dirImageCount) {
     var total = Number(pageCount) || 0;
     var local = Number(dirImageCount) || 0;
-    if (!total) return local > 0 ? ('本目录 ' + local + ' 张') : '';
-    if (local > 0 && local !== total) {
-      return '全书 ' + total + ' 页 · 本目录 ' + local + ' 张';
+    if (!total) return local > 0 ? { text: '本目录 ' + local + ' 张', isWarn: false } : null;
+    if (local > 0 && local < total) {
+      return { text: '疑似缺页 · 本目录 ' + local + ' 张 / 全书 ' + total + ' 页', isWarn: true };
     }
-    return total + ' 页';
+    if (local > 0 && local > total) {
+      return { text: '全书 ' + total + ' 页 · 本目录 ' + local + ' 张', isWarn: false };
+    }
+    return { text: total + ' 页', isWarn: false };
   }
 
   function getActiveAlbumRange() {
@@ -81,6 +84,17 @@
     return prefix + text;
   }
 
+  function isArchivePathString(p) {
+    var s = String(p || '');
+    return s.indexOf('::') >= 0 || /\.(zip|cbz)$/i.test(s);
+  }
+
+  function isCurrentAlbumArchive() {
+    if (state.albumPath && isArchivePathString(state.albumPath)) return true;
+    if (cfg.isArchive && (!state.albumPath || state.albumPath === cfg.albumPath)) return true;
+    return false;
+  }
+
   function addSection(parent, label, items, kind) {
     if (!items || !items.length) return;
     var row = el('div', 'reader-meta-row');
@@ -88,15 +102,17 @@
     var list = el('div', 'reader-meta-pills');
     var linkPrefix = kind === 'author' ? '作者:' : (kind === 'tag' ? '标签:' : '');
     items.forEach(function (item) {
+      var node;
       if (linkPrefix) {
         var token = formatFilterToken(linkPrefix, item);
-        var chip = el('a', 'reader-meta-pill is-link is-' + kind, item);
-        chip.href = '/?home=1&q=' + encodeURIComponent(token);
-        chip.title = '在书架筛选 ' + token;
-        list.appendChild(chip);
+        node = el('a', 'reader-meta-pill is-link is-' + kind, item);
+        node.href = '/?home=1&q=' + encodeURIComponent(token);
+        node.title = '在书架筛选 ' + token;
       } else {
-        list.appendChild(el('span', 'reader-meta-pill' + (kind ? ' is-' + kind : ''), item));
+        node = el('span', 'reader-meta-pill' + (kind ? ' is-' + kind : ''), item);
       }
+      node.setAttribute('data-no-i18n', '1');
+      list.appendChild(node);
     });
     row.appendChild(list);
     parent.appendChild(row);
@@ -105,15 +121,21 @@
   function renderPanel() {
     bodyEl.innerHTML = '';
     var meta = state.metadata;
+    var isArchiveAlbum = isCurrentAlbumArchive();
 
     if (!meta) {
       var empty = el('div', 'reader-meta-empty');
       empty.appendChild(el('p', 'reader-meta-empty-title', '当前目录还没有漫画信息'));
-      empty.appendChild(el('p', 'reader-meta-empty-desc', '可输入 JM 编号在线获取并保存为 meta_jm.yml。'));
+      empty.appendChild(el('p', 'reader-meta-empty-desc',
+        isArchiveAlbum
+          ? '压缩包为只读模式，仅展示内置元数据（如 ComicInfo.xml）。'
+          : '可输入 JM 编号在线获取并保存为 meta_jm.yml。'));
       bodyEl.appendChild(empty);
     } else {
       var hero = el('div', 'reader-meta-hero');
-      hero.appendChild(el('h3', 'reader-meta-name', meta.name || state.albumTitle || cfg.albumId || '未命名漫画'));
+      var titleEl = el('h3', 'reader-meta-name', meta.name || state.albumTitle || cfg.albumId || '未命名漫画');
+      titleEl.setAttribute('data-no-i18n', '1');
+      hero.appendChild(titleEl);
 
       var badges = el('div', 'reader-meta-badges');
       if (meta.album_id) {
@@ -122,9 +144,9 @@
       if (meta.filename) {
         badges.appendChild(el('span', 'reader-meta-badge', meta.filename));
       }
-      var pageLabel = formatPageBadge(meta.page_count, state.dirImageCount);
-      if (pageLabel) {
-        badges.appendChild(el('span', 'reader-meta-badge', pageLabel));
+      var pageBadge = formatPageBadge(meta.page_count, state.dirImageCount);
+      if (pageBadge && pageBadge.text) {
+        badges.appendChild(el('span', pageBadge.isWarn ? 'reader-meta-badge is-warn' : 'reader-meta-badge', pageBadge.text));
       }
       var episodeCount = Math.max((meta.episodes && meta.episodes.length) || 0, Number(meta.episode_count || 0));
       if (episodeCount > 1) {
@@ -227,8 +249,8 @@
       }
     }
 
-    // 存量补写 / 刷新表单（收藏与导演剪辑版虚拟阅读模式不显示）
-    if (!cfg.favorites && !cfg.cut && state.albumPath) {
+    // 存量补写 / 刷新表单（收藏、导演剪辑版与只读压缩包模式不显示）
+    if (!cfg.favorites && !cfg.cut && !isArchiveAlbum && state.albumPath) {
       var form = el('form', 'reader-meta-backfill');
       var formTitle = el('div', 'reader-meta-label', meta ? '更新漫画信息' : '补全漫画信息');
       form.appendChild(formTitle);

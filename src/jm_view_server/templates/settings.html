@@ -62,9 +62,17 @@
               <p>主题色和背景会立即应用到当前页面。</p>
             </div>
             <div class="settings-card-grid">
-              <div class="settings-card settings-card-wide">
+              <div class="settings-card" id="languageSettingCard">
+                <div class="settings-label" id="langSegmentLabel"><span class="settings-icon" data-settings-icon="globe" aria-hidden="true"></span>界面语言 / Language</div>
+                <div class="settings-segment settings-lang-segment" id="langSegment" role="radiogroup" aria-labelledby="langSegmentLabel">
+                  <button type="button" role="radio" data-jmv-lang-btn="zh" data-value="zh" aria-checked="true" class="no-i18n active">中文</button>
+                  <button type="button" role="radio" data-jmv-lang-btn="en" data-value="en" aria-checked="false" class="no-i18n">English</button>
+                </div>
+                <p class="settings-help">切换后立即生效，无需刷新页面。</p>
+              </div>
+              <div class="settings-card" id="themeSettingCard">
                 <div class="settings-label" id="themeSegmentLabel"><span class="settings-icon" data-settings-icon="sun" aria-hidden="true"></span>颜色模式</div>
-                <div class="settings-segment settings-segment-three" id="themeSegment" role="radiogroup" aria-labelledby="themeSegmentLabel" style="max-width:380px">
+                <div class="settings-segment settings-segment-three" id="themeSegment" role="radiogroup" aria-labelledby="themeSegmentLabel">
                   <button type="button" role="radio" data-value="system" aria-checked="false">跟随系统</button>
                   <button type="button" role="radio" data-value="light" aria-checked="false"><span class="settings-icon" data-settings-icon="sun" aria-hidden="true"></span>浅色</button>
                   <button type="button" role="radio" data-value="dark" aria-checked="false"><span class="settings-icon" data-settings-icon="moon" aria-hidden="true"></span>深色</button>
@@ -142,10 +150,10 @@
             <div class="settings-card-grid">
               <div class="settings-card settings-card-wide">
                 <div class="settings-label"><span class="settings-icon" data-settings-icon="book" aria-hidden="true"></span>默认阅读模式</div>
-                <div class="settings-segment settings-segment-feature settings-segment-three" id="readerModeSegment" role="group" aria-label="默认阅读模式">
+                <div class="settings-segment settings-segment-three settings-segment-feature" id="readerModeSegment" role="group" aria-label="默认阅读模式">
                   <button type="button" data-value="scroll"><span class="settings-icon settings-mode-icon" data-settings-icon="scrollPages" aria-hidden="true"></span><b>下拉阅读</b><small>连续纵向浏览</small></button>
                   <button type="button" data-value="single"><span class="settings-icon settings-mode-icon" data-settings-icon="singlePage" aria-hidden="true"></span><b>单页阅读</b><small>逐页沉浸阅读</small></button>
-                  <button type="button" data-value="double"><span class="settings-icon settings-mode-icon" data-settings-icon="doublePage" aria-hidden="true"></span><b>双页阅读</b><small>连续双页排列</small></button>
+                  <button type="button" data-value="double"><span class="settings-icon settings-mode-icon" data-settings-icon="doublePage" aria-hidden="true"></span><b>双页阅读</b><small>连续下拉或逐页翻页</small></button>
                 </div>
                 <div class="settings-reader-detail">
                   <div class="settings-label" id="readerOptionsTitle">下拉阅读设置</div>
@@ -179,6 +187,14 @@
                   <section class="settings-reader-panel" data-reader-panel="double" aria-label="双页阅读设置" hidden>
                     <div class="settings-reader-fields">
                       <div class="settings-mode-option">
+                        <div class="settings-label"><span class="settings-icon" data-settings-icon="doublePage" aria-hidden="true"></span>双页浏览方式</div>
+                        <div class="settings-segment" id="doubleStyleSegment" role="group" aria-label="双页浏览方式">
+                          <button type="button" data-value="double">连续下拉</button>
+                          <button type="button" data-value="double_paged">逐页翻页</button>
+                        </div>
+                        <p class="settings-help">连续下拉纵向排布对开页；逐页翻页单屏完整贴合视口。</p>
+                      </div>
+                      <div class="settings-mode-option">
                         <div class="settings-label"><span class="settings-icon" data-settings-icon="doublePage" aria-hidden="true"></span>双页排版方向</div>
                         <div class="settings-segment" id="readingDirectionSegment">
                           <button type="button" data-value="ltr"><span class="settings-icon" data-settings-icon="export" aria-hidden="true"></span>从左向右</button>
@@ -191,7 +207,7 @@
                           <span>双页画面比例</span><output id="doubleWidthScaleValue">98%</output>
                         </label>
                         <input id="doubleWidthScale" class="settings-range" type="range" min="50" max="100" step="1" value="98">
-                        <p class="settings-help">默认 98%，100% 为满宽。</p>
+                        <p class="settings-help" id="doubleScaleHelp">默认 98%，100% 为满宽。</p>
                       </div>
                     </div>
                   </section>
@@ -205,6 +221,27 @@
               <div class="settings-card settings-toggles">
                 <button class="settings-switch-row settings-switch-button" id="progressVisible" type="button" role="switch" aria-checked="true"><span><b><span class="settings-icon" data-settings-icon="panelBottom" aria-hidden="true"></span>显示底部进度</b><small>页码和跳转进度条</small></span><i aria-hidden="true"></i></button>
                 <button class="settings-switch-row settings-switch-button" id="autoNext" type="button" role="switch" aria-checked="false"><span><b><span class="settings-icon" data-settings-icon="autoNext" aria-hidden="true"></span>自动连播下一本</b><small>到末页后倒计时进入</small></span><i aria-hidden="true"></i></button>
+              </div>
+              <div class="settings-card settings-toggles">
+                <button class="settings-switch-row settings-switch-button" id="autoTrimMargin" type="button" role="switch" aria-checked="false"><span><b><span class="settings-icon" data-settings-icon="crop" aria-hidden="true"></span>自动切白边</b><small>非破坏性实时裁切白边或黑边，不改动原图</small></span><i aria-hidden="true"></i></button>
+              </div>
+              <div class="settings-card settings-toggles">
+                <button class="settings-switch-row settings-switch-button" id="btPagerMode" type="button" role="switch" aria-checked="false"><span><b><span class="settings-icon" data-settings-icon="remote" aria-hidden="true"></span>蓝牙翻页器</b><small>映射翻页键与方向键整屏翻动</small></span><i aria-hidden="true"></i></button>
+                <button class="settings-switch-row settings-switch-button settings-sub-switch" id="btPagerReverse" type="button" role="switch" aria-checked="false" hidden><span><b>反向翻页</b><small>适配上下键映射相反的蓝牙翻页器</small></span><i aria-hidden="true"></i></button>
+              </div>
+              <div class="settings-card settings-card-wide settings-preload-card">
+                <div class="settings-preload-meta">
+                  <b><span class="settings-icon" data-settings-icon="download" aria-hidden="true"></span>预加载页数</b>
+                  <small>提前缓存后续页面，翻页更流畅</small>
+                </div>
+                <div class="settings-segment settings-preload-pills" id="preloadCountSegment" role="group" aria-label="预加载页数">
+                  <button type="button" data-value="auto">自动</button>
+                  <button type="button" data-value="2">2</button>
+                  <button type="button" data-value="4">4</button>
+                  <button type="button" data-value="6">6</button>
+                  <button type="button" data-value="10">10</button>
+                  <button type="button" data-value="20">20</button>
+                </div>
               </div>
             </div>
           </section>
@@ -226,6 +263,7 @@
               <p>阅读页按 <kbd>?</kbd> 也能随时打开这份帮助。</p>
             </div>
             <div class="shortcut-grid" id="shortcutGrid"></div>
+            <p class="settings-help settings-gamepad-note">支持即插即用游戏手柄：摇杆 / LB·RB 翻页 · LT / RT 缩放 · Y 切模式 · Start 工具栏</p>
           </section>
 
           <section class="settings-section" id="data">
@@ -264,7 +302,7 @@
             </div>
           </section>
           <section class="settings-section" id="about">
-            <div class="settings-section-head"><div><span class="settings-icon settings-heading-icon" data-settings-icon="info" aria-hidden="true"></span><h2>关于与更新</h2></div><p>版本更新、手机扫码连接和服务管理。</p></div>
+            <div class="settings-section-head"><div><span class="settings-icon settings-heading-icon" data-settings-icon="info" aria-hidden="true"></span><h2>关于与更新</h2></div><p>版本更新、手机扫码连接、OPDS 订阅与服务管理。</p></div>
             <div id="aboutSettings" class="about-grid" data-loopback="false">
               <div class="sync-panel settings-card about-panel" id="aboutUpdatePanel" data-status="idle">
                 <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="download" aria-hidden="true"></span><div><h3>版本与更新</h3><p class="sync-description" id="aboutModeLabel">正在读取运行信息</p></div><span class="sync-badge" id="aboutUpdateBadge">未检查</span></div>
@@ -324,6 +362,25 @@
                 <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="qrcode" aria-hidden="true"></span><div><h3>手机扫码连接</h3><p class="sync-description">手机和这台电脑连同一个 Wi-Fi，扫码即可打开。</p></div></div>
                 <div id="aboutQrMount" class="about-qr-mount"></div>
               </div>
+              <div class="sync-panel settings-card about-panel" id="aboutOpdsPanel" data-enabled="loading">
+                <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="book" aria-hidden="true"></span><div><h3>OPDS 订阅源</h3><p class="sync-description">供原生漫画客户端只读订阅书库（OPDS 1.2 + PSE）。</p></div><span class="sync-badge" id="aboutOpdsBadge">加载中…</span></div>
+                <button id="aboutOpdsEnabled" type="button" class="settings-switch-row settings-switch-button sync-toggle about-toggle" role="switch" aria-checked="false" disabled><span><b>启用 OPDS 订阅源</b><small id="aboutOpdsToggleDesc">正在读取 OPDS 服务状态…</small></span><i aria-hidden="true"></i></button>
+                <p class="sync-footnote about-opds-error" id="aboutOpdsError" role="alert" hidden></p>
+                <div class="about-opds-details" id="aboutOpdsDetails" hidden>
+                  <div class="about-field about-opds-url-box" id="aboutOpdsUrlBox">
+                    <div class="about-field-head"><span class="about-field-label">局域网 OPDS 地址</span><span class="sync-badge" id="aboutOpdsAuthBadge">局域网直连</span></div>
+                    <div class="about-opds-url-row">
+                      <code class="about-link-url about-opds-url" id="aboutOpdsUrl">—</code>
+                      <button type="button" class="btn btn-outline about-opds-copy" id="aboutOpdsCopy" disabled><span class="settings-icon" data-settings-icon="copy" aria-hidden="true"></span>复制地址</button>
+                    </div>
+                  </div>
+                  <div class="about-opds-tips">
+                    <p class="sync-footnote">iPad（Panels / Chunky / YACReader）与墨水屏（KOReader）直接填入上方地址即可添加 OPDS 书源。</p>
+                    <p class="sync-footnote">若开启了访问密码，客户端登录时密码框填写 jms 访问密码，用户名任意。</p>
+                  </div>
+                </div>
+                <p class="sync-footnote about-opds-readonly" id="aboutOpdsRemoteNote" hidden><span class="settings-icon" data-settings-icon="lock" aria-hidden="true"></span>OPDS 开关只能在运行服务的电脑上修改。</p>
+              </div>
               <div class="sync-panel settings-card about-panel" id="aboutDesktopPanel" data-desktop="false" hidden>
                 <div class="sync-panel-heading"><span class="settings-icon sync-panel-icon" data-settings-icon="settings" aria-hidden="true"></span><div><h3>服务管理</h3><p class="sync-description" id="aboutDesktopDesc">仅在运行服务的电脑上可见。</p></div><span class="sync-badge is-active">本机管理</span></div>
                 <dl class="about-facts about-facts-stack">
@@ -357,6 +414,7 @@
 </div>
 
 <script src="/static/js/app.js?t={{ randomArg }}"></script>
+<script src="/static/js/i18n.js?t={{ randomArg }}"></script>
 <script src="/static/js/sync.js?t={{ randomArg }}"></script>
 <script src="/static/js/reader-sync.js?t={{ randomArg }}"></script>
 <script src="/static/js/app-shell.js?t={{ randomArg }}"></script>

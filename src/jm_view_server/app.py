@@ -30,6 +30,7 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         '/open/',
         '/stream',
         '/download_file/',
+        '/opds',
     )
     _INVALID_HOST_CHARS = re.compile(r'[\s/@\\,?#]')
 
@@ -380,6 +381,8 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         self.app.add_url_rule("/api/mkdir", 'api_mkdir', self.api_mkdir, methods=['POST'])
         self.app.add_url_rule("/api/move", 'api_move', self.api_move, methods=['POST'])
         self.app.add_url_rule("/api/batch_delete", 'api_batch_delete', self.api_batch_delete, methods=['POST'])
+        self.app.add_url_rule("/api/archive/unlock", 'api_archive_unlock', self.api_archive_unlock, methods=['POST'])
+        self.app.add_url_rule("/api/archive/forget", 'api_archive_forget', self.api_archive_forget, methods=['POST'])
 
         # PWA：从根路径提供 sw / manifest（控制整站作用域）
         self.app.add_url_rule('/sw.js', 'pwa_service_worker', self.pwa_service_worker, methods=['GET'])
@@ -417,11 +420,28 @@ class JmServer(FileRoutesMixin, PageRoutesMixin, TransferRoutesMixin, ServiceRou
         self.app.add_url_rule('/api/metadata/backfill', 'api_metadata_backfill',
                               self.api_metadata_backfill, methods=['POST'])
 
-        # 自动更新、桌面控制与局域网二维码（各自模块导出 register(server)）
-        from .routes import desktop as desktop_routes, qr as qr_routes, update as update_routes
+        # 自动更新、桌面控制、局域网二维码与 OPDS 订阅源
+        from .routes import desktop as desktop_routes, opds as opds_routes, qr as qr_routes, update as update_routes
         update_routes.register(self)
         desktop_routes.register(self)
         qr_routes.register(self)
+        opds_routes.register_opds_routes(self.app, self)
+
+    @staticmethod
+    def format_server_addr(host: str, port) -> str:
+        """格式化页眉/局域网展示地址；默认 80 端口省略 `:80`。"""
+        try:
+            port_num = int(port)
+        except (TypeError, ValueError):
+            port_num = None
+        if port_num == 80:
+            return str(host)
+        return f'{host}:{port}'
+
+    @classmethod
+    def format_http_url(cls, host: str, port) -> str:
+        """格式化 HTTP 访问链接；默认 80 端口省略 `:80`。"""
+        return f'http://{cls.format_server_addr(host, port)}'
 
     def get_display_host(self, lan_ip_getter=None) -> str:
         """

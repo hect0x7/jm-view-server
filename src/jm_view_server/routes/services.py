@@ -111,9 +111,10 @@ class ServiceRoutesMixin:
         default_nickname = 'server' if is_local else client_ip
 
         display_host = self.get_display_host(get_lan_ip)
+        port = self.extra.get("port", self.DEFAULT_PORT)
         return render_template(
             self.url_format(self.mobile_check(), 'message.html'),
-            server_addr=f'{display_host}:{self.extra.get("port", self.DEFAULT_PORT)}',
+            server_addr=self.format_server_addr(display_host, port),
             default_nickname=default_nickname,
             is_local=is_local,
             randomArg=self.url_random_arg()
@@ -281,26 +282,63 @@ class ServiceRoutesMixin:
         if not isinstance(path, str) or not path.strip() or '\x00' in path:
             return jsonify({'error': '需要有效的目录路径'}), 400
 
-        abs_path = os.path.abspath(path)
-        if os.path.isfile(abs_path):
-            abs_path = os.path.dirname(abs_path)
-        if not os.path.isdir(abs_path):
-            return jsonify({'error': '目录不存在'}), 404
-
+        from ..archives import (
+            ArchiveError,
+            InvalidArchivePathError,
+            archive_manager,
+            is_virtual_archive_path,
+            join_virtual_path,
+            parse_archive_path,
+        )
         from ..metadata import attach_episode_local_paths, infer_jm_id_from_dirname, summarize_metadata
-        raw_meta = self.file_manager.metadata_store.read_dir_metadata(abs_path)
-        meta = attach_episode_local_paths(raw_meta, abs_path, metadata_store=self.file_manager.metadata_store)
-        dir_image_count = self.file_manager.count_dir_images(abs_path)
+
+        try:
+            parsed_archive = parse_archive_path(path)
+        except InvalidArchivePathError:
+            return jsonify({'error': '无效的压缩包路径'}), 400
+
+        if parsed_archive is not None:
+            archive_path, inner_path = parsed_archive
+            try:
+                index = archive_manager.get_index(archive_path)
+            except ArchiveError:
+                return jsonify({'error': '目录不存在'}), 404
+            if inner_path in index.dirs:
+                inner_dir = inner_path
+            elif inner_path in index.entries_by_path:
+                inner_dir = index.entries_by_path[inner_path].parent_dir
+            else:
+                return jsonify({'error': '目录不存在'}), 404
+            target_path = join_virtual_path(archive_path, inner_dir)
+            dirname_label = (
+                inner_dir.rsplit('/', 1)[-1]
+                if inner_dir
+                else os.path.splitext(os.path.basename(archive_path))[0]
+            )
+        else:
+            if is_virtual_archive_path(path):
+                return jsonify({'error': '目录不存在'}), 404
+            abs_path = os.path.abspath(path)
+            if os.path.isfile(abs_path):
+                abs_path = os.path.dirname(abs_path)
+            if not os.path.isdir(abs_path):
+                return jsonify({'error': '目录不存在'}), 404
+            target_path = abs_path
+            dirname_label = os.path.basename(abs_path)
+
+        raw_meta = self.file_manager.metadata_store.read_dir_metadata(target_path)
+        meta = attach_episode_local_paths(raw_meta, target_path, metadata_store=self.file_manager.metadata_store)
+        dir_image_count = self.file_manager.count_dir_images(target_path)
         return jsonify({
             'status': 'ok',
-            'path': abs_path,
+            'path': target_path,
             'metadata': meta,
             'summary': summarize_metadata(
                 meta,
-                dirname=os.path.basename(abs_path),
+                dirname=dirname_label,
                 local_image_count=dir_image_count,
             ),
-            'inferred_jm_id': infer_jm_id_from_dirname(os.path.basename(abs_path)),
+            'inferred_jm_id': infer_jm_id_from_dirname(dirname_label),
             'dir_image_count': dir_image_count,
         })
 
@@ -364,7 +402,12 @@ class ServiceRoutesMixin:
 
         is_batch = ('recursive' in body) or ('dry_run' in body)
 
+        from ..archives import ARCHIVE_READONLY_ERROR, is_archive_file, is_virtual_archive_path
+        if is_virtual_archive_path(path):
+            return jsonify({'error': ARCHIVE_READONLY_ERROR}), 403
         abs_path = os.path.abspath(path)
+        if is_archive_file(abs_path):
+            return jsonify({'error': ARCHIVE_READONLY_ERROR}), 403
         if os.path.isfile(abs_path):
             if is_batch:
                 return jsonify({'error': '批量补全需要目录路径，不能传入单个文件'}), 400

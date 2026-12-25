@@ -42,6 +42,7 @@ def register(server):
 
     def basic_status() -> dict:
         from ..desktop import winshell
+        from . import qr as qr_routes
         port = server.extra.get('port')
         return {
             'desktop': False,
@@ -50,7 +51,7 @@ def register(server):
             'root': app.config.get('ROOT_DIR'),
             'port': port,
             'preferred_port': port,
-            'lan_url': '{}://{}:{}'.format(request.scheme, server.get_display_host(), port),
+            'lan_url': qr_routes.lan_url(server),
             'log_dir': str(runtime.logs_dir()),
             'data_dir': str(runtime.data_home()),
             'autostart_supported': False,
